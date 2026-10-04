@@ -1,20 +1,42 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
-import { Mail, Phone, Edit, CreditCard, CalendarDays, ShieldAlert, Check, X } from 'lucide-react'
+import {
+  Mail,
+  Phone,
+  Edit,
+  CreditCard,
+  ShieldAlert,
+  ArrowLeft,
+  PlusCircle,
+  Receipt,
+  Tag,
+  X
+} from 'lucide-react'
+
+const CONCEPTOS_CARGO = [
+  'Pasaporte masónico',
+  'Ágape / Cena',
+  'Tarjeta para evento',
+  'Saco especial',
+  'Medalla del taller',
+  'Afiliación al taller',
+  'Otro concepto'
+]
 
 export default function SuperDetalleHermano() {
   const params = useParams()
-  const id = Array.isArray(params?.id) ? params.id : params?.id
+  const id = Array.isArray(params?.id) ? params.id[0] : params?.id
   const router = useRouter()
   
   const [usuarioActual, setUsuarioActual] = useState(null)
   const [hermano, setHermano] = useState(null)
   const [pagos, setPagos] = useState([])
-  const [asistencias, setAsistencias] = useState([])
+  const [movimientos, setMovimientos] = useState([])
+  const [filtroHistorial, setFiltroHistorial] = useState('todos') // 'todos', 'pagos', 'cargos'
   const [cargando, setCargando] = useState(true)
 
   // Estados de Contacto
@@ -22,7 +44,7 @@ export default function SuperDetalleHermano() {
   const [formContacto, setFormContacto] = useState({ email: '', telefono: '' })
   const [guardandoContacto, setGuardandoContacto] = useState(false)
 
-  // ESTOS SON LOS ESTADOS QUE FALTABAN (El "Cerebro" del Modal)
+  // Modal de Baja / Libro Negro
   const [mostrarModalBaja, setMostrarModalBaja] = useState(false)
   const [guardandoBaja, setGuardandoBaja] = useState(false)
   const [formBaja, setFormBaja] = useState({
@@ -31,23 +53,50 @@ export default function SuperDetalleHermano() {
     motivo: ''
   })
 
+  // Modal de Cargo / Débito Extraordinario
+  const [mostrarModalCargo, setMostrarModalCargo] = useState(false)
+  const [guardandoCargo, setGuardandoCargo] = useState(false)
+  const [formCargo, setFormCargo] = useState({
+    concepto: 'Pasaporte masónico',
+    otroConcepto: '',
+    monto: '',
+    fecha: new Date().toISOString().split('T')[0],
+    notas: '',
+    registrado_por: 'Tesorero'
+  })
+
+  const cargarMovimientos = useCallback(async (hermanoId) => {
+    try {
+      const res = await fetch(`/api/tesoreria/cargo?hermano_id=${hermanoId}`)
+      const data = await res.json()
+      if (data.ok) {
+        setMovimientos(data.movimientos || [])
+      }
+    } catch (e) {
+      console.error('Error al cargar movimientos de auditoría:', e)
+    }
+  }, [])
+
   useEffect(() => {
     async function cargarFicha() {
-      if (!id) return;
+      if (!id) return
 
       const { data: { session } } = await supabase.auth.getSession()
       if (session?.user) {
         const { data: userProfile } = await supabase
           .from('hermanos')
-          .select('rol_oficial')
+          .select('rol_oficial, nombre, apellido')
           .eq('user_id', session.user.id)
           .single()
         setUsuarioActual(userProfile)
+        if (userProfile?.nombre) {
+          setFormCargo(fc => ({ ...fc, registrado_por: `${userProfile.nombre} ${userProfile.apellido || ''}`.trim() }))
+        }
       }
 
       const { data: datosHermano } = await supabase
         .from('hermanos')
-        .select('*')
+        .select('*, tipos_cuota(nombre)')
         .eq('id', id)
         .single()
       
@@ -58,25 +107,19 @@ export default function SuperDetalleHermano() {
 
       const { data: historialPagos } = await supabase
         .from('pagos')
-        .select('id, fecha, monto, notas')
+        .select('id, fecha, monto, notas, registrado_por')
         .eq('hermano_id', id)
         .order('fecha', { ascending: false })
-        .limit(5)
+        .limit(20)
       setPagos(historialPagos || [])
 
-      const { data: historialAsistencias } = await supabase
-        .from('asistencias')
-        .select('id, estado, tenidas(fecha, tipo)')
-        .eq('hermano_id', id)
-        .order('tenidas(fecha)', { ascending: false })
-        .limit(5)
-      setAsistencias(historialAsistencias || [])
+      await cargarMovimientos(id)
       
       setCargando(false)
     }
 
     cargarFicha()
-  }, [id])
+  }, [id, cargarMovimientos])
 
   const handleGuardarContacto = async () => {
     setGuardandoContacto(true)
@@ -93,22 +136,20 @@ export default function SuperDetalleHermano() {
   }
 
   const handleActualizarCampo = async (campo, valor) => {
-    // Actualizamos en Supabase
     const { error } = await supabase
       .from('hermanos')
       .update({ [campo]: valor || null })
       .eq('id', id)
 
-    // Si sale bien, actualizamos la pantalla para que no haya que recargar
     if (!error) {
       setHermano(prev => ({ ...prev, [campo]: valor }))
     } else {
       console.error(`Error al guardar ${campo}:`, error)
-      alert("Hubo un error al guardar la fecha.")
+      alert("Hubo un error al guardar.")
     }
   }
 
-  // ESTA ES LA FUNCIÓN QUE GUARDA EN EL LIBRO NEGRO
+  // Modal de Baja
   const handleConfirmarBaja = async (e) => {
     e.preventDefault()
     setGuardandoBaja(true)
@@ -129,7 +170,7 @@ export default function SuperDetalleHermano() {
         .insert({
           tipo_de_registro: 'hermano',
           hermano_id: id,
-          fecha_resolucion: new Date().toISOString().split('T'),
+          fecha_resolucion: new Date().toISOString().split('T')[0],
           acta_nro: formBaja.acta_nro ? parseInt(formBaja.acta_nro) : null,
           motivo: formBaja.motivo.trim()
         })
@@ -146,12 +187,67 @@ export default function SuperDetalleHermano() {
     }
   }
 
+  // Registrar Cargo Extraordinario (Pasaporte, Ágape, Medalla, etc.)
+  const handleGuardarCargo = async (e) => {
+    e.preventDefault()
+    setGuardandoCargo(true)
+
+    const conceptoFinal = formCargo.concepto === 'Otro concepto' 
+      ? formCargo.otroConcepto.trim() 
+      : formCargo.concepto
+
+    if (!conceptoFinal || !formCargo.monto || parseFloat(formCargo.monto) <= 0) {
+      alert('Por favor completá el concepto y un monto válido.')
+      setGuardandoCargo(false)
+      return
+    }
+
+    try {
+      const res = await fetch('/api/tesoreria/cargo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hermano_id: id,
+          concepto: conceptoFinal,
+          monto: parseFloat(formCargo.monto),
+          fecha: formCargo.fecha,
+          notas: formCargo.notas.trim(),
+          registrado_por: formCargo.registrado_por.trim() || 'Tesorero'
+        })
+      })
+
+      const data = await res.json()
+      if (data.ok) {
+        setHermano(prev => ({ ...prev, saldo: data.nuevoSaldo }))
+        setMostrarModalCargo(false)
+        setFormCargo({
+          concepto: 'Pasaporte masónico',
+          otroConcepto: '',
+          monto: '',
+          fecha: new Date().toISOString().split('T')[0],
+          notas: '',
+          registrado_por: formCargo.registrado_por
+        })
+        await cargarMovimientos(id)
+        alert('Cargo extraordinario aplicado correctamente a la cuenta.')
+      } else {
+        alert(`Error al registrar el cargo: ${data.error}`)
+      }
+    } catch (err) {
+      console.error(err)
+      alert('Error de conexión al registrar el cargo.')
+    } finally {
+      setGuardandoCargo(false)
+    }
+  }
+
+  // Anular Pago
   const handleAnularPago = async (pagoId, monto) => {
-    const confirmar = window.confirm(`¿Estás seguro de que querés anular este pago por $${monto}?`)
+    const confirmar = window.confirm(`¿Estás seguro de que querés anular este pago por $${Number(monto).toLocaleString('es-AR')}? Se restará dicho monto del saldo del hermano.`)
     if (!confirmar) return
 
     try {
-      // Primero: Borrar el pago de la tabla 'pagos'
+      // 1. Borrar el pago de la tabla 'pagos'
       const { error: errorPago } = await supabase
         .from('pagos')
         .delete()
@@ -159,17 +255,28 @@ export default function SuperDetalleHermano() {
 
       if (errorPago) throw errorPago
 
-      // Segundo: Descontar el saldo al hermano
-      const { error: errorSaldo } = await supabase.rpc('restar_saldo_hermano', {
-        p_hermano_id: id,
-        p_monto: monto
+      // 2. Descontar el saldo del hermano
+      const nuevoSaldo = Number(hermano.saldo) - Number(monto)
+      const { error: errUpdate } = await supabase
+        .from('hermanos')
+        .update({ saldo: nuevoSaldo })
+        .eq('id', id)
+
+      if (errUpdate) throw errUpdate
+
+      // 3. Asentar en auditoría
+      await supabase.from('auditoria').insert({
+        accion: 'pago_anulado',
+        hermano_id: id,
+        monto: Number(monto),
+        detalle: `Pago de $${Number(monto).toLocaleString('es-AR')} anulado por ${usuarioActual?.nombre || 'Tesorero'}. Saldo nuevo: $${nuevoSaldo}.`,
+        usuario: usuarioActual?.nombre ? `${usuarioActual.nombre} ${usuarioActual.apellido || ''}` : 'Tesorero'
       })
 
-      if (errorSaldo) throw errorSaldo
-
-      // Actualizar la vista sin recargar
+      setHermano(prev => ({ ...prev, saldo: nuevoSaldo }))
       setPagos(prev => prev.filter(p => p.id !== pagoId))
-      alert('Pago anulado y saldo actualizado correctamente.')
+      await cargarMovimientos(id)
+      alert('Pago anulado y saldo ajustado correctamente.')
 
     } catch (error) {
       console.error('Error al anular el pago:', error)
@@ -177,21 +284,123 @@ export default function SuperDetalleHermano() {
     }
   }
 
-
   if (cargando) return <p style={{ padding: '2rem', color: '#888' }}>Cargando Ficha del Hermano...</p>
   if (!hermano) return <p style={{ padding: '2rem', color: '#A32D2D' }}>Hermano no encontrado.</p>
 
   const rol = usuarioActual?.rol_oficial?.trim().toLowerCase() || ''
   const esTesorero = rol === 'tesorero'
   const esSecretarioOVM = rol === 'secretario' || rol === 'venerable maestro'
-  // Si querés que el Secretario o el VM también puedan cargar pagos por si el Tesorero no está, usá esta constante para el botón:
   const puedeCargarPagos = esTesorero || esSecretarioOVM
 
   const gradoTexto = Number(hermano.grado) === 3 ? 'Maestro' : Number(hermano.grado) === 2 ? 'Compañero' : 'Aprendiz'
+  const formatPesos = (val) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(val)
 
   return (
-    <div style={{ maxWidth: '800px', position: 'relative' }}>
+    <div style={{ maxWidth: '850px', position: 'relative' }}>
       
+      {/* MODAL DE CARGO EXTRAORDINARIO (Pasaporte, Ágape, Medalla, etc.) */}
+      {mostrarModalCargo && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#fff', padding: '1.75rem', borderRadius: '12px', width: '100%', maxWidth: '520px', boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
+            
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #f0efe9', paddingBottom: '10px' }}>
+              <h2 style={{ fontSize: '17px', color: '#1a1a2e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontWeight: '600' }}>
+                <Receipt size={20} color="#CDA434" /> Asignar Cargo / Débito Extraordinario
+              </h2>
+              <button onClick={() => setMostrarModalCargo(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '13px', color: '#666', marginBottom: '1.25rem' }}>
+              Este cargo se descontará del saldo de <strong>{hermano.nombre} {hermano.apellido}</strong> (generando la deuda a cobrar) y quedará registrado en su legajo.
+            </p>
+
+            <form onSubmit={handleGuardarCargo}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={estiloLabelModal}>Concepto del Cargo *</label>
+                <select 
+                  value={formCargo.concepto} 
+                  onChange={e => setFormCargo({ ...formCargo, concepto: e.target.value })} 
+                  style={estiloInputModal}
+                  required
+                >
+                  {CONCEPTOS_CARGO.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                {formCargo.concepto === 'Otro concepto' && (
+                  <input
+                    type="text"
+                    placeholder="Especificar nombre del concepto..."
+                    value={formCargo.otroConcepto}
+                    onChange={e => setFormCargo({ ...formCargo, otroConcepto: e.target.value })}
+                    style={{ ...estiloInputModal, marginTop: '6px' }}
+                    required
+                  />
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '1rem' }}>
+                <div>
+                  <label style={estiloLabelModal}>Monto a cobrar ($) *</label>
+                  <input 
+                    type="number" 
+                    step="any"
+                    min="0"
+                    placeholder="Ej: 15000" 
+                    value={formCargo.monto} 
+                    onChange={e => setFormCargo({ ...formCargo, monto: e.target.value })} 
+                    style={estiloInputModal} 
+                    required 
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabelModal}>Fecha *</label>
+                  <input 
+                    type="date" 
+                    value={formCargo.fecha} 
+                    onChange={e => setFormCargo({ ...formCargo, fecha: e.target.value })} 
+                    style={estiloInputModal} 
+                    required 
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={estiloLabelModal}>Registrado por</label>
+                <input 
+                  type="text" 
+                  value={formCargo.registrado_por} 
+                  onChange={e => setFormCargo({ ...formCargo, registrado_por: e.target.value })} 
+                  style={estiloInputModal} 
+                  required 
+                />
+              </div>
+
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={estiloLabelModal}>Observaciones / Detalle</label>
+                <textarea 
+                  value={formCargo.notas} 
+                  onChange={e => setFormCargo({ ...formCargo, notas: e.target.value })} 
+                  placeholder="Ej: Pasaporte para viaje al Oriente de Córdoba / Talle L..." 
+                  style={{ ...estiloInputModal, minHeight: '65px', resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setMostrarModalCargo(false)} style={{ padding: '9px 16px', borderRadius: '7px', border: '1px solid #c8c5b8', backgroundColor: '#fff', color: '#666', fontWeight: '500', cursor: 'pointer' }}>
+                  Cancelar
+                </button>
+                <button type="submit" disabled={guardandoCargo} style={{ padding: '9px 18px', borderRadius: '7px', border: 'none', backgroundColor: '#1a1a2e', color: '#CDA434', fontWeight: '600', cursor: guardandoCargo ? 'not-allowed' : 'pointer', opacity: guardandoCargo ? 0.7 : 1 }}>
+                  {guardandoCargo ? 'Asentando...' : 'Confirmar e Imputar Cargo'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL DE BAJA / REGISTRO HISTÓRICO */}
       {mostrarModalBaja && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
@@ -250,11 +459,11 @@ export default function SuperDetalleHermano() {
         </div>
       )}
 
-      {/* CABECERA Y BOTÓN DE ACCIÓN */}
-      <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      {/* CABECERA Y BOTONES SUPERIORES */}
+      <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <Link href="/panel/tesoreria/hermanos" style={{ color: '#666', fontSize: '12px', textDecoration: 'none', marginBottom: '8px', display: 'inline-block' }}>
-            ← Volver al Cuadro Lógico
+          <Link href="/panel/tesoreria/hermanos" style={{ color: '#666', fontSize: '12px', textDecoration: 'none', marginBottom: '8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <ArrowLeft size={14} /> Volver al Cuadro Lógico
           </Link>
           <h1 style={{ fontSize: '26px', fontWeight: '600', color: '#1a1a2e', margin: '0 0 4px' }}>
             {hermano.apellido}, {hermano.nombre}
@@ -264,7 +473,7 @@ export default function SuperDetalleHermano() {
           </p>
         </div>
 
-        {/* Botón de Libro Negro */}
+        {/* Botón de Modificar Estado / Baja */}
         {esSecretarioOVM && hermano.activo && (
           <button onClick={() => setMostrarModalBaja(true)} style={{ backgroundColor: '#FCEBEB', color: '#791F1F', border: '1px solid #F8D7D7', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>
             <ShieldAlert size={16} /> Modificar Estado / Baja
@@ -272,6 +481,80 @@ export default function SuperDetalleHermano() {
         )}
       </div>
 
+      {/* TARJETA DE SITUACIÓN CON EL TESORO */}
+      {(esTesorero || esSecretarioOVM) && (
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', marginBottom: '1.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.02)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div>
+              <p style={{ margin: 0, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#888', fontWeight: '600' }}>
+                Situación con el Tesoro del Taller
+              </p>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginTop: '4px' }}>
+                <span style={{ fontSize: '28px', fontWeight: '700', color: hermano.exento ? '#854F0B' : hermano.saldo >= 0 ? '#3B6D11' : '#A32D2D' }}>
+                  {hermano.exento ? 'Exento' : formatPesos(hermano.saldo)}
+                </span>
+                <span style={{
+                  fontSize: '12px',
+                  fontWeight: '600',
+                  padding: '3px 10px',
+                  borderRadius: '12px',
+                  backgroundColor: hermano.exento ? '#FEF3D6' : hermano.saldo >= 0 ? '#EAF3DE' : '#FCEBEB',
+                  color: hermano.exento ? '#854F0B' : hermano.saldo >= 0 ? '#27500A' : '#791F1F'
+                }}>
+                  {hermano.exento ? 'Exención Vigente' : hermano.saldo >= 0 ? 'A Plomo' : 'En Deuda'}
+                </span>
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#666' }}>
+                Categoría de cápita: <strong>{hermano.tipos_cuota?.nombre || 'Cuota general'}</strong>
+              </p>
+            </div>
+
+            {/* Acciones Rápidas */}
+            {puedeCargarPagos && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <Link 
+                  href={`/panel/tesoreria/hermanos/${id}/pago`}
+                  style={{
+                    backgroundColor: '#3B6D11',
+                    color: '#ffffff',
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    textDecoration: 'none',
+                    fontWeight: '600',
+                    fontSize: '13px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <PlusCircle size={15} /> Registrar Pago
+                </Link>
+
+                <button 
+                  onClick={() => setMostrarModalCargo(true)}
+                  style={{
+                    backgroundColor: '#1a1a2e',
+                    color: '#CDA434',
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    border: '1px solid #CDA434',
+                    fontWeight: '600',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Receipt size={15} /> Asignar Cargo / Cobro
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* GRID DE DATOS (CONTACTO Y CARRERA) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
         
         {/* TARJETA DE CONTACTO */}
@@ -305,19 +588,16 @@ export default function SuperDetalleHermano() {
             </div>
           )}
         </div>
-      </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.5rem' }}>
-
-      {/* TARJETA DE CARRERA MASÓNICA (NUEVO) */}
+        {/* TARJETA DE CARRERA MASÓNICA */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem' }}>
           <h3 style={{ fontSize: '12px', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 1rem', borderBottom: '1px solid #f0efe9', paddingBottom: '8px' }}>
             Carrera Masónica
           </h3>
           
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
-              <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '4px' }}>FECHA DE INICIACIÓN</label>
+              <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '3px' }}>FECHA DE INICIACIÓN</label>
               <input 
                 type="date" 
                 defaultValue={hermano.fecha_iniciacion || ''} 
@@ -328,7 +608,7 @@ export default function SuperDetalleHermano() {
             
             {Number(hermano.grado) >= 2 && (
               <div>
-                <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '4px' }}>FECHA DE AUMENTO DE SALARIO</label>
+                <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '3px' }}>FECHA DE AUMENTO DE SALARIO</label>
                 <input 
                   type="date" 
                   defaultValue={hermano.fecha_aumento || ''} 
@@ -340,7 +620,7 @@ export default function SuperDetalleHermano() {
 
             {Number(hermano.grado) === 3 && (
               <div>
-                <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '4px' }}>FECHA DE EXALTACIÓN</label>
+                <label style={{ fontSize: '11px', color: '#666', display: 'block', marginBottom: '3px' }}>FECHA DE EXALTACIÓN</label>
                 <input 
                   type="date" 
                   defaultValue={hermano.fecha_exaltacion || ''} 
@@ -351,58 +631,165 @@ export default function SuperDetalleHermano() {
             )}
           </div>
         </div>
-        
-      {/* VISTA DE TESORERÍA */}
+
+      </div>
+
+      {/* VISTA DE HISTORIAL DE TESORERÍA INTEGRADO */}
       {(esTesorero || esSecretarioOVM) && (
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', overflow: 'hidden' }}>
-          <div style={{ padding: '1.25rem', borderBottom: '1px solid #e8e6e0', backgroundColor: '#fafaf8', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', overflow: 'hidden', marginBottom: '2rem' }}>
+          
+          <div style={{ padding: '1.25rem', borderBottom: '1px solid #e8e6e0', backgroundColor: '#fafaf8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <h3 style={{ fontSize: '14px', margin: 0, color: '#1a1a2e', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <CreditCard size={18} color="#CDA434" /> Historial de Tesorería
+              <CreditCard size={18} color="#CDA434" /> Historial de Tesorería y Movimientos
             </h3>
-            {puedeCargarPagos && (
-              <Link href={`/panel/tesoreria/hermanos/${id}/pago`} style={{ backgroundColor: '#3B6D11', color: '#fff', fontSize: '12px', padding: '6px 12px', borderRadius: '6px', textDecoration: 'none', fontWeight: '500' }}>
-                + Registrar Pago
-              </Link>
-            )}
+
+            {/* Filtros de Historial */}
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button 
+                onClick={() => setFiltroHistorial('todos')}
+                style={{ padding: '4px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid', borderColor: filtroHistorial === 'todos' ? '#1a1a2e' : '#c8c5b8', backgroundColor: filtroHistorial === 'todos' ? '#1a1a2e' : '#fff', color: filtroHistorial === 'todos' ? '#fff' : '#666', cursor: 'pointer' }}
+              >
+                Todos
+              </button>
+              <button 
+                onClick={() => setFiltroHistorial('pagos')}
+                style={{ padding: '4px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid', borderColor: filtroHistorial === 'pagos' ? '#3B6D11' : '#c8c5b8', backgroundColor: filtroHistorial === 'pagos' ? '#EAF3DE' : '#fff', color: filtroHistorial === 'pagos' ? '#27500A' : '#666', cursor: 'pointer' }}
+              >
+                Pagos
+              </button>
+              <button 
+                onClick={() => setFiltroHistorial('cargos')}
+                style={{ padding: '4px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid', borderColor: filtroHistorial === 'cargos' ? '#A32D2D' : '#c8c5b8', backgroundColor: filtroHistorial === 'cargos' ? '#FCEBEB' : '#fff', color: filtroHistorial === 'cargos' ? '#791F1F' : '#666', cursor: 'pointer' }}
+              >
+                Cargos y Cápitas
+              </button>
+            </div>
           </div>
-          <div style={{ padding: '1rem' }}>
-            {pagos.length === 0 ? (
-              <p style={{ fontSize: '13px', color: '#888', margin: 0 }}>No hay pagos recientes registrados.</p>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <tbody>
-                  {pagos.map(p => (
-                    <tr key={p.id} style={{ borderBottom: '1px solid #f0efe9' }}>
-                      <td style={{ padding: '8px 0', color: '#666' }}>{new Date(p.fecha + 'T00:00:00').toLocaleDateString('es-AR')}</td>
-                      <td style={{ padding: '8px 0', color: '#1a1a2e', fontWeight: '500' }}>${p.monto}</td>
-                      <td style={{ padding: '8px 0', color: '#888', textAlign: 'center' }}>{p.notas || '—'}</td>
-                      
-                      {/* COLUMNA DE ACCIONES */}
-                      <td style={{ padding: '8px 0', textAlign: 'right' }}>
-                        {/* Si querés que el Secretario también anule, cambiá "esTesorero" por "puedeCargarPagos" */}
-                        {esTesorero && (
-                          <button 
-                            onClick={() => handleAnularPago(p.id, p.monto)}
-                            style={{ background: 'none', border: 'none', color: '#A32D2D', cursor: 'pointer', fontSize: '12px', textDecoration: 'underline', fontWeight: '600' }}
-                          >
-                            Anular
-                          </button>
-                        )}
-                      </td>
+
+          <div style={{ padding: '1rem', overflowX: 'auto' }}>
+            {filtroHistorial === 'pagos' ? (
+              // TABLA SOLO PAGOS
+              pagos.length === 0 ? (
+                <p style={{ fontSize: '13px', color: '#888', margin: 0, padding: '1rem' }}>No hay pagos registrados.</p>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #e8e6e0', textAlign: 'left', color: '#888', fontSize: '11px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '8px' }}>Fecha</th>
+                      <th style={{ padding: '8px' }}>Monto</th>
+                      <th style={{ padding: '8px' }}>Desglose / Notas</th>
+                      <th style={{ padding: '8px' }}>Registrado por</th>
+                      {esTesorero && <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {pagos.map(p => (
+                      <tr key={p.id} style={{ borderBottom: '1px solid #f0efe9' }}>
+                        <td style={{ padding: '10px 8px', color: '#666' }}>{new Date(p.fecha + 'T00:00:00').toLocaleDateString('es-AR')}</td>
+                        <td style={{ padding: '10px 8px', color: '#3B6D11', fontWeight: '600' }}>+{formatPesos(p.monto)}</td>
+                        <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{p.notas || '—'}</td>
+                        <td style={{ padding: '10px 8px', color: '#888' }}>{p.registrado_por || '—'}</td>
+                        {esTesorero && (
+                          <td style={{ padding: '10px 8px', textAlign: 'right' }}>
+                            <button 
+                              onClick={() => handleAnularPago(p.id, p.monto)}
+                              style={{ background: 'none', border: 'none', color: '#A32D2D', cursor: 'pointer', fontSize: '12px', textDecoration: 'underline', fontWeight: '600' }}
+                            >
+                              Anular
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            ) : filtroHistorial === 'cargos' ? (
+              // TABLA SOLO CARGOS Y DEVENGAMIENTOS
+              movimientos.filter(m => m.accion !== 'pago_registrado').length === 0 ? (
+                <p style={{ fontSize: '13px', color: '#888', margin: 0, padding: '1rem' }}>No hay cargos ni devengamientos registrados.</p>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #e8e6e0', textAlign: 'left', color: '#888', fontSize: '11px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '8px' }}>Fecha</th>
+                      <th style={{ padding: '8px' }}>Tipo</th>
+                      <th style={{ padding: '8px' }}>Monto</th>
+                      <th style={{ padding: '8px' }}>Detalle</th>
+                      <th style={{ padding: '8px' }}>Usuario</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movimientos.filter(m => m.accion !== 'pago_registrado').map(m => (
+                      <tr key={m.id} style={{ borderBottom: '1px solid #f0efe9' }}>
+                        <td style={{ padding: '10px 8px', color: '#666' }}>{new Date(m.created_at).toLocaleDateString('es-AR')}</td>
+                        <td style={{ padding: '10px 8px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: '600', padding: '2px 8px', borderRadius: '10px', backgroundColor: m.accion === 'cargo_extraordinario' ? '#FEF3D6' : '#FCEBEB', color: m.accion === 'cargo_extraordinario' ? '#854F0B' : '#791F1F' }}>
+                            {m.accion === 'cargo_extraordinario' ? 'Cargo Extraordinario' : 'Devengamiento'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '10px 8px', color: '#A32D2D', fontWeight: '600' }}>-{formatPesos(m.monto || 0)}</td>
+                        <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{m.detalle}</td>
+                        <td style={{ padding: '10px 8px', color: '#888' }}>{m.usuario}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            ) : (
+              // TABLA COMBINADA DE TODOS LOS MOVIMIENTOS
+              movimientos.length === 0 ? (
+                <p style={{ fontSize: '13px', color: '#888', margin: 0, padding: '1rem' }}>No hay movimientos financieros recientes en el legajo.</p>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #e8e6e0', textAlign: 'left', color: '#888', fontSize: '11px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '8px' }}>Fecha</th>
+                      <th style={{ padding: '8px' }}>Tipo</th>
+                      <th style={{ padding: '8px' }}>Monto</th>
+                      <th style={{ padding: '8px' }}>Detalle / Concepto</th>
+                      <th style={{ padding: '8px' }}>Registrado por</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movimientos.map(m => {
+                      const esPago = m.accion === 'pago_registrado'
+                      const esCargo = m.accion === 'cargo_extraordinario'
+                      return (
+                        <tr key={m.id} style={{ borderBottom: '1px solid #f0efe9' }}>
+                          <td style={{ padding: '10px 8px', color: '#666' }}>{new Date(m.created_at).toLocaleDateString('es-AR')}</td>
+                          <td style={{ padding: '10px 8px' }}>
+                            <span style={{
+                              fontSize: '11px',
+                              fontWeight: '600',
+                              padding: '2px 8px',
+                              borderRadius: '10px',
+                              backgroundColor: esPago ? '#EAF3DE' : esCargo ? '#FEF3D6' : '#FCEBEB',
+                              color: esPago ? '#27500A' : esCargo ? '#854F0B' : '#791F1F'
+                            }}>
+                              {esPago ? 'Pago' : esCargo ? 'Cargo Extraordinario' : 'Devengamiento'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 8px', fontWeight: '600', color: esPago ? '#3B6D11' : '#A32D2D' }}>
+                            {esPago ? '+' : '-'}{formatPesos(m.monto || 0)}
+                          </td>
+                          <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{m.detalle}</td>
+                          <td style={{ padding: '10px 8px', color: '#888' }}>{m.usuario}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )
             )}
           </div>
         </div>
-      )}        
+      )}
 
-      </div>
     </div>
   )
 }
 
 const estiloInputEdicion = { width: '100%', padding: '8px 10px', fontSize: '13px', border: '1px solid #c8c5b8', borderRadius: '6px', backgroundColor: '#fafaf8', color: '#1a1a2e', outline: 'none', boxSizing: 'border-box' }
 const estiloLabelModal = { display: 'block', fontSize: '12px', fontWeight: '600', color: '#444', marginBottom: '6px' }
-const estiloInputModal = { width: '100%', padding: '10px 12px', fontSize: '14px', border: '1px solid #d1d0c8', borderRadius: '8px', backgroundColor: '#fff', color: '#1a1a2e', outline: 'none', boxSizing: 'border-box' }
+const estiloInputModal = { width: '100%', padding: '9px 12px', fontSize: '13px', border: '1px solid #d1d0c8', borderRadius: '8px', backgroundColor: '#fff', color: '#1a1a2e', outline: 'none', boxSizing: 'border-box' }
