@@ -1,28 +1,21 @@
-import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { NextResponse } from 'next/server'
-
-const resend = new Resend(process.env.RESEND_API_KEY)
-const CRON_SECRET = process.env.CRON_SECRET
-
-// Usamos la Llave Maestra para poder leer todos los datos sin que nos bloquee la seguridad
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-)
+import { requireCronOrRole, escapeHtml } from '@/lib/supabase-server'
 
 const MESES = [
   'Enero','Febrero','Marzo','Abril','Mayo','Junio',
   'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'
 ]
 
-export async function GET(request) {
-  const { searchParams } = new URL(request.url)
-  const secret = searchParams.get('secret')
+async function ejecutarNotificaciones(request) {
+  const auth = await requireCronOrRole(request, ['Tesorero', 'Venerable Maestro'])
+  if (!auth.ok) return auth.response
 
-  if (!secret || secret !== CRON_SECRET) {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  }
+  const supabaseAdmin = auth.admin
+  const resend = new Resend(process.env.RESEND_API_KEY)
+  const responsable = auth.isCron
+    ? 'sistema'
+    : `${auth.hermano.nombre} ${auth.hermano.apellido}`.trim()
 
   const ahora = new Date()
   const mesActual = MESES[ahora.getMonth()]
@@ -67,7 +60,7 @@ export async function GET(request) {
           : 'fecha indefinida'
         mensajeEstado = `Tu exención de cápita está vigente hasta el ${hasta}.`
         if (hermano.exento_motivo) {
-          mensajeEstado += ` Motivo: ${hermano.exento_motivo}.`
+          mensajeEstado += ` Motivo: ${escapeHtml(hermano.exento_motivo)}.`
         }
       } else if (hermano.saldo >= 0) {
         estadoTexto = 'A plomo'
@@ -122,7 +115,7 @@ export async function GET(request) {
         accion: 'recordatorio_enviado',
         hermano_id: hermano.id,
         detalle: `Estado de cuenta enviado a ${hermano.email} — ${mesActual} ${anioActual}`,
-        usuario: 'sistema'
+        usuario: responsable
       })
 
       resultados.enviados++
@@ -139,6 +132,14 @@ export async function GET(request) {
     console.error('Error en notificaciones:', error)
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   }
+}
+
+export async function GET(request) {
+  return ejecutarNotificaciones(request)
+}
+
+export async function POST(request) {
+  return ejecutarNotificaciones(request)
 }
 
 // ─── Helper de Formato ───────────────────────────────────────────────────
@@ -170,7 +171,7 @@ function templateMail({
         <p style="font-size: 13px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-top: 0;">
           Estado de Cuenta — ${mesActual} ${anioActual}
         </p>
-        <p style="font-size: 18px; color: #1a1a2e; margin-bottom: 20px;">Q.·.H.·. <strong>${nombre} ${apellido}</strong>,</p>
+        <p style="font-size: 18px; color: #1a1a2e; margin-bottom: 20px;">Q.·.H.·. <strong>${escapeHtml(nombre)} ${escapeHtml(apellido)}</strong>,</p>
         
         <p style="font-size: 14px; color: #555; line-height: 1.6;">
           Te enviamos el resumen actualizado de tu situación con el Tesoro del taller.
@@ -199,7 +200,7 @@ function templateMail({
           <tr>
             <td style="padding: 15px 20px; border-bottom: 1px solid #e8e6e0;">
               <p style="margin: 0; font-size: 11px; color: #888; text-transform: uppercase;">Tipo de Cápita</p>
-              <p style="margin: 4px 0 0; font-size: 14px; color: #1a1a2e; font-weight: 500;">${tipoCuota}</p>
+              <p style="margin: 4px 0 0; font-size: 14px; color: #1a1a2e; font-weight: 500;">${escapeHtml(tipoCuota)}</p>
             </td>
           </tr>
           <tr>
@@ -212,7 +213,7 @@ function templateMail({
             <td style="padding: 15px 20px; background-color: #fcfcfb;">
               <p style="margin: 0 0 8px; font-size: 11px; color: #CDA434; font-weight: 600; text-transform: uppercase;">Datos para transferencia</p>
               <p style="margin: 0 0 4px; font-size: 12px; color: #888;">Alias</p>
-              <p style="margin: 0 0 10px; font-size: 16px; font-weight: 600; color: #1a1a2e;">${aliasTransferencia}</p>
+              <p style="margin: 0 0 10px; font-size: 16px; font-weight: 600; color: #1a1a2e;">${escapeHtml(aliasTransferencia)}</p>
               <p style="margin: 0; font-size: 11px; color: #666; line-height: 1.5;">Una vez realizada la transferencia, recordá enviar el comprobante al H.·. Tesorero.</p>
             </td>
           </tr>

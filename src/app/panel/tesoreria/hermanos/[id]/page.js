@@ -13,7 +13,9 @@ import {
   ArrowLeft,
   PlusCircle,
   Receipt,
-  Tag,
+  Trash2,
+  RotateCcw,
+  BookOpen,
   X
 } from 'lucide-react'
 
@@ -26,6 +28,47 @@ const CONCEPTOS_CARGO = [
   'Afiliación al taller',
   'Otro concepto'
 ]
+
+const OPCIONES_BAJA = [
+  {
+    key: 'renunciado',
+    label: 'Renuncia / Plancha de Quite',
+    estado: 'renunciado',
+    tipo_registro: 'Hermano Renunciado / En Sueños'
+  },
+  {
+    key: 'en_suenos',
+    label: 'Pase a Sueños (Retiro temporal)',
+    estado: 'en_suenos',
+    tipo_registro: 'Hermano Renunciado / En Sueños'
+  },
+  {
+    key: 'baja',
+    label: 'Baja Administrativa',
+    estado: 'baja',
+    tipo_registro: 'Hermano Baja Administrativa'
+  },
+  {
+    key: 'suspendido_201',
+    label: 'Suspensión Art. 201',
+    estado: 'suspendido_201',
+    tipo_registro: 'Hermano Sancionado'
+  },
+  {
+    key: 'radiacion',
+    label: 'Radiación / Expulsión',
+    estado: 'baja',
+    tipo_registro: 'Hermano Radiado'
+  }
+]
+
+const ETIQUETAS_ESTADO = {
+  activo: 'Activo',
+  renunciado: 'Renuncia',
+  en_suenos: 'En sueños',
+  suspendido_201: 'Suspensión Art. 201',
+  baja: 'Baja'
+}
 
 export default function SuperDetalleHermano() {
   const params = useParams()
@@ -46,12 +89,21 @@ export default function SuperDetalleHermano() {
 
   // Modal de Baja / Libro Negro
   const [mostrarModalBaja, setMostrarModalBaja] = useState(false)
+  const [soloRegistroHistorico, setSoloRegistroHistorico] = useState(false)
   const [guardandoBaja, setGuardandoBaja] = useState(false)
+  const [reactivando, setReactivando] = useState(false)
+  const [tieneRegistroHistorico, setTieneRegistroHistorico] = useState(false)
   const [formBaja, setFormBaja] = useState({
-    estado: 'baja', 
+    opcionKey: 'renunciado',
+    fecha_resolucion: new Date().toISOString().split('T')[0],
     acta_nro: '',
     motivo: ''
   })
+
+  // Modal de Anulación de Cápita / Cargo Extraordinario
+  const [movimientoAAnular, setMovimientoAAnular] = useState(null)
+  const [motivoAnulacion, setMotivoAnulacion] = useState('')
+  const [anulandoMovimiento, setAnulandoMovimiento] = useState(false)
 
   // Modal de Cargo / Débito Extraordinario
   const [mostrarModalCargo, setMostrarModalCargo] = useState(false)
@@ -113,6 +165,13 @@ export default function SuperDetalleHermano() {
         .limit(20)
       setPagos(historialPagos || [])
 
+      const { data: registrosLibro } = await supabase
+        .from('libro_negro')
+        .select('id')
+        .eq('hermano_id', id)
+        .limit(1)
+      setTieneRegistroHistorico((registrosLibro?.length || 0) > 0)
+
       await cargarMovimientos(id)
       
       setCargando(false)
@@ -149,41 +208,169 @@ export default function SuperDetalleHermano() {
     }
   }
 
-  // Modal de Baja
+  // Modal de Baja / Regularización al Registro Histórico
+  const abrirModalBaja = (soloHistorial = false) => {
+    const defaultKey =
+      OPCIONES_BAJA.find(o => o.estado === hermano?.estado)?.key || 'renunciado'
+    setSoloRegistroHistorico(soloHistorial)
+    setFormBaja({
+      opcionKey: soloHistorial ? defaultKey : 'renunciado',
+      fecha_resolucion: hermano?.estado_desde || new Date().toISOString().split('T')[0],
+      acta_nro: '',
+      motivo: soloHistorial ? (hermano?.estado_motivo || '') : ''
+    })
+    setMostrarModalBaja(true)
+  }
+
   const handleConfirmarBaja = async (e) => {
     e.preventDefault()
     setGuardandoBaja(true)
 
-    try {
-      const { error: errorHermano } = await supabase
-        .from('hermanos')
-        .update({ 
-          activo: false, 
-          estado: formBaja.estado 
-        })
-        .eq('id', id)
+    const opcion = OPCIONES_BAJA.find(o => o.key === formBaja.opcionKey) || OPCIONES_BAJA[0]
+    const fechaResolucion = formBaja.fecha_resolucion || new Date().toISOString().split('T')[0]
+    const motivoLimpio = formBaja.motivo.trim()
 
-      if (errorHermano) throw errorHermano
+    const estadoPrevio = {
+      activo: hermano.activo,
+      estado: hermano.estado,
+      estado_desde: hermano.estado_desde || null,
+      estado_motivo: hermano.estado_motivo || null
+    }
+
+    let hermanoActualizado = false
+
+    try {
+      if (!soloRegistroHistorico) {
+        const { error: errorHermano } = await supabase
+          .from('hermanos')
+          .update({
+            activo: false,
+            estado: opcion.estado,
+            estado_desde: fechaResolucion,
+            estado_motivo: motivoLimpio
+          })
+          .eq('id', id)
+
+        if (errorHermano) throw errorHermano
+        hermanoActualizado = true
+      }
 
       const { error: errorLibro } = await supabase
         .from('libro_negro')
         .insert({
-          tipo_de_registro: 'hermano',
+          tipo_registro: opcion.tipo_registro,
           hermano_id: id,
-          fecha_resolucion: new Date().toISOString().split('T')[0],
-          acta_nro: formBaja.acta_nro ? parseInt(formBaja.acta_nro) : null,
-          motivo: formBaja.motivo.trim()
+          fecha_resolucion: fechaResolucion,
+          acta_nro: formBaja.acta_nro.trim() || null,
+          motivo: `${opcion.label} — Q.·.H.·. ${hermano.nombre} ${hermano.apellido}.\n${motivoLimpio}`
         })
 
       if (errorLibro) throw errorLibro
 
-      router.push('/panel/tesoreria/hermanos')
-      router.refresh()
-      
+      setHermano(prev => ({
+        ...prev,
+        activo: false,
+        estado: soloRegistroHistorico ? prev.estado : opcion.estado,
+        estado_desde: soloRegistroHistorico ? prev.estado_desde : fechaResolucion,
+        estado_motivo: soloRegistroHistorico ? prev.estado_motivo : motivoLimpio
+      }))
+      setTieneRegistroHistorico(true)
+      setMostrarModalBaja(false)
+
+      if (soloRegistroHistorico) {
+        alert('Resolución asentada correctamente en el Registro Histórico.')
+      } else {
+        alert('Baja procesada y asentada en el Registro Histórico correctamente.')
+        router.push('/panel/tesoreria/hermanos')
+        router.refresh()
+      }
     } catch (error) {
-      console.error(error)
-      alert('Error al procesar la baja.')
+      console.error('Error al procesar la baja / registro histórico:', error)
+      // Rollback si se alcanzó a actualizar 'hermanos' pero falló 'libro_negro'
+      if (hermanoActualizado) {
+        await supabase.from('hermanos').update(estadoPrevio).eq('id', id)
+      }
+      alert(`Error al procesar la resolución: ${error.message || 'Verificá los datos e intentá nuevamente.'}`)
+    } finally {
       setGuardandoBaja(false)
+    }
+  }
+
+  // Reactivar Hermano al Cuadro Lógico activo
+  const handleReactivarHermano = async () => {
+    const confirmar = window.confirm(
+      `¿Confirmás reincorporar a ${hermano.nombre} ${hermano.apellido} al Cuadro Lógico activo? Volverá a incluirse en los devengamientos mensuales de cápita.`
+    )
+    if (!confirmar) return
+
+    setReactivando(true)
+    try {
+      const { error } = await supabase
+        .from('hermanos')
+        .update({
+          activo: true,
+          estado: 'activo',
+          estado_desde: null,
+          estado_motivo: null
+        })
+        .eq('id', id)
+
+      if (error) throw error
+
+      setHermano(prev => ({
+        ...prev,
+        activo: true,
+        estado: 'activo',
+        estado_desde: null,
+        estado_motivo: null
+      }))
+      alert('Hermano reincorporado al Cuadro Lógico activo.')
+      router.refresh()
+    } catch (error) {
+      console.error('Error al reactivar hermano:', error)
+      alert('No se pudo reactivar al hermano.')
+    } finally {
+      setReactivando(false)
+    }
+  }
+
+  // Anular Cápita Devengada o Cargo Extraordinario
+  const handleConfirmarAnulacionMovimiento = async (e) => {
+    e.preventDefault()
+    if (!movimientoAAnular) return
+    setAnulandoMovimiento(true)
+
+    try {
+      const responsable = usuarioActual?.nombre
+        ? `${usuarioActual.nombre} ${usuarioActual.apellido || ''}`.trim()
+        : 'Tesorero'
+
+      const res = await fetch('/api/tesoreria/cargo', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          movimiento_id: movimientoAAnular.id,
+          motivo: motivoAnulacion.trim(),
+          anulado_por: responsable
+        })
+      })
+
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        alert(`No se pudo anular el movimiento: ${data.error || 'Error desconocido'}`)
+        return
+      }
+
+      setHermano(prev => ({ ...prev, saldo: data.nuevoSaldo }))
+      setMovimientoAAnular(null)
+      setMotivoAnulacion('')
+      await cargarMovimientos(id)
+      alert(data.mensaje || 'Movimiento anulado y saldo restituido correctamente.')
+    } catch (err) {
+      console.error('Error al anular cargo/cápita:', err)
+      alert('Error de conexión al anular el movimiento.')
+    } finally {
+      setAnulandoMovimiento(false)
     }
   }
 
@@ -289,8 +476,10 @@ export default function SuperDetalleHermano() {
 
   const rol = usuarioActual?.rol_oficial?.trim().toLowerCase() || ''
   const esTesorero = rol === 'tesorero'
-  const esSecretarioOVM = rol === 'secretario' || rol === 'venerable maestro'
+  const esVenerable = rol === 'venerable maestro'
+  const esSecretarioOVM = rol === 'secretario' || esVenerable
   const puedeCargarPagos = esTesorero || esSecretarioOVM
+  const puedeAnularFinanzas = esTesorero || esVenerable
 
   const gradoTexto = Number(hermano.grado) === 3 ? 'Maestro' : Number(hermano.grado) === 2 ? 'Compañero' : 'Aprendiz'
   const formatPesos = (val) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(val)
@@ -401,38 +590,117 @@ export default function SuperDetalleHermano() {
         </div>
       )}
 
+      {/* MODAL DE ANULACIÓN DE CÁPITA / CARGO EXTRAORDINARIO */}
+      {movimientoAAnular && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 120, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#fff', padding: '1.75rem', borderRadius: '12px', width: '100%', maxWidth: '480px', boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #f0efe9', paddingBottom: '10px' }}>
+              <h2 style={{ fontSize: '17px', color: '#A32D2D', display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontWeight: '600' }}>
+                <Trash2 size={18} /> Anular {movimientoAAnular.accion === 'devengamiento_cuota' ? 'Cápita Devengada' : 'Cargo Extraordinario'}
+              </h2>
+              <button onClick={() => { setMovimientoAAnular(null); setMotivoAnulacion('') }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '8px', padding: '12px', marginBottom: '1rem', fontSize: '13px', color: '#1a1a2e' }}>
+              <p style={{ margin: '0 0 6px', fontWeight: '600', color: '#A32D2D' }}>
+                Monto a restituir: +{formatPesos(movimientoAAnular.monto || 0)}
+              </p>
+              <p style={{ margin: 0, fontSize: '12px', color: '#555', lineHeight: '1.5' }}>
+                {movimientoAAnular.detalle}
+              </p>
+            </div>
+
+            <p style={{ fontSize: '12px', color: '#666', marginBottom: '1rem', lineHeight: '1.5' }}>
+              Esta acción eliminará el débito erróneo, sumará <strong>{formatPesos(movimientoAAnular.monto || 0)}</strong> al saldo de <strong>{hermano.nombre} {hermano.apellido}</strong> y dejará constancia en la auditoría.
+            </p>
+
+            <form onSubmit={handleConfirmarAnulacionMovimiento}>
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label style={estiloLabelModal}>Motivo de la anulación (Opcional)</label>
+                <input
+                  type="text"
+                  value={motivoAnulacion}
+                  onChange={e => setMotivoAnulacion(e.target.value)}
+                  placeholder="Ej: Cargado por error / Hermano dado de baja / Duplicado"
+                  style={estiloInputModal}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => { setMovimientoAAnular(null); setMotivoAnulacion('') }}
+                  disabled={anulandoMovimiento}
+                  style={{ padding: '9px 16px', borderRadius: '7px', border: '1px solid #c8c5b8', backgroundColor: '#fff', color: '#666', fontWeight: '500', cursor: 'pointer' }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={anulandoMovimiento}
+                  style={{ padding: '9px 18px', borderRadius: '7px', border: 'none', backgroundColor: '#A32D2D', color: '#fff', fontWeight: '600', cursor: anulandoMovimiento ? 'not-allowed' : 'pointer', opacity: anulandoMovimiento ? 0.7 : 1 }}
+                >
+                  {anulandoMovimiento ? 'Anulando...' : 'Confirmar Anulación'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL DE BAJA / REGISTRO HISTÓRICO */}
       {mostrarModalBaja && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
           <div style={{ backgroundColor: '#fff', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '500px', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
             <h2 style={{ fontSize: '18px', color: '#A32D2D', display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 1rem' }}>
-              <ShieldAlert size={20} /> Registrar Baja / Sanción
+              <ShieldAlert size={20} /> {soloRegistroHistorico ? 'Asentar en Registro Histórico' : 'Registrar Baja / Cambio de Estado'}
             </h2>
             <p style={{ fontSize: '13px', color: '#666', marginBottom: '1.5rem' }}>
-              Estás por cambiar el estado de <strong>{hermano.nombre} {hermano.apellido}</strong> a inactivo. Esta acción dejará constancia en el <strong>Registro Histórico</strong>.
+              {soloRegistroHistorico ? (
+                <>Estás por dejar constancia de la situación de <strong>{hermano.nombre} {hermano.apellido}</strong> en el <strong>Registro Histórico</strong>.</>
+              ) : (
+                <>Estás por cambiar el estado de <strong>{hermano.nombre} {hermano.apellido}</strong> a inactivo (no se le volverán a devengar cápitas) y asentar la resolución en el <strong>Registro Histórico</strong>.</>
+              )}
             </p>
 
             <form onSubmit={handleConfirmarBaja}>
               <div style={{ marginBottom: '1rem' }}>
-                <label style={estiloLabelModal}>Motivo de la Baja *</label>
+                <label style={estiloLabelModal}>Tipo de Resolución *</label>
                 <select 
-                  value={formBaja.estado} 
-                  onChange={e => setFormBaja({...formBaja, estado: e.target.value})} 
+                  value={formBaja.opcionKey} 
+                  onChange={e => setFormBaja({...formBaja, opcionKey: e.target.value})} 
                   style={estiloInputModal}
                   required
                 >
-                  <option value="baja">Baja Administrativa</option>
-                  <option value="renunciado">Renuncia (Sueños)</option>
-                  <option value="suspendido_201">Suspensión Art. 201</option>
-                  <option value="suspension_temporal">Suspensión Temporal</option>
-                  <option value="expulsion_taller">Expulsión del Taller</option>
-                  <option value="expulsion_orden">Expulsión de la Orden</option>
+                  {OPCIONES_BAJA.map(op => (
+                    <option key={op.key} value={op.key}>{op.label}</option>
+                  ))}
                 </select>
               </div>
 
-              <div style={{ marginBottom: '1rem' }}>
-                <label style={estiloLabelModal}>Número de Acta (Opcional)</label>
-                <input type="number" value={formBaja.acta_nro} onChange={e => setFormBaja({...formBaja, acta_nro: e.target.value})} placeholder="Ej: 145" style={estiloInputModal} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '1rem' }}>
+                <div>
+                  <label style={estiloLabelModal}>Fecha de Resolución *</label>
+                  <input
+                    type="date"
+                    value={formBaja.fecha_resolucion}
+                    onChange={e => setFormBaja({...formBaja, fecha_resolucion: e.target.value})}
+                    style={estiloInputModal}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={estiloLabelModal}>Número de Acta (Opcional)</label>
+                  <input
+                    type="text"
+                    value={formBaja.acta_nro}
+                    onChange={e => setFormBaja({...formBaja, acta_nro: e.target.value})}
+                    placeholder="Ej: 145"
+                    style={estiloInputModal}
+                  />
+                </div>
               </div>
 
               <div style={{ marginBottom: '1.5rem' }}>
@@ -473,13 +741,46 @@ export default function SuperDetalleHermano() {
           </p>
         </div>
 
-        {/* Botón de Modificar Estado / Baja */}
-        {esSecretarioOVM && hermano.activo && (
-          <button onClick={() => setMostrarModalBaja(true)} style={{ backgroundColor: '#FCEBEB', color: '#791F1F', border: '1px solid #F8D7D7', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>
-            <ShieldAlert size={16} /> Modificar Estado / Baja
-          </button>
+        {/* Botones de Estado / Baja / Reactivación */}
+        {esSecretarioOVM && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {hermano.activo ? (
+              <button onClick={() => abrirModalBaja(false)} style={{ backgroundColor: '#FCEBEB', color: '#791F1F', border: '1px solid #F8D7D7', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>
+                <ShieldAlert size={16} /> Modificar Estado / Baja
+              </button>
+            ) : (
+              <>
+                {!tieneRegistroHistorico && (
+                  <button onClick={() => abrirModalBaja(true)} style={{ backgroundColor: '#FEF3D6', color: '#854F0B', border: '1px solid #F3DDBA', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <BookOpen size={15} /> Asentar en Registro Histórico
+                  </button>
+                )}
+                <button onClick={handleReactivarHermano} disabled={reactivando} style={{ backgroundColor: '#EAF3DE', color: '#27500A', border: '1px solid #C8E3A8', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: reactivando ? 'not-allowed' : 'pointer', opacity: reactivando ? 0.7 : 1 }}>
+                  <RotateCcw size={15} /> {reactivando ? 'Reactivando...' : 'Reactivar en Cuadro Lógico'}
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
+
+      {/* AVISO SI EL HERMANO ESTÁ FUERA DEL CUADRO LÓGICO ACTIVO */}
+      {(!hermano.activo || hermano.estado !== 'activo') && (
+        <div style={{ backgroundColor: '#F6F5F0', border: '1px solid #dcd9ce', borderRadius: '10px', padding: '12px 16px', marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ fontSize: '13px', color: '#444' }}>
+            <strong style={{ color: '#1a1a2e' }}>Situación administrativa: {ETIQUETAS_ESTADO[hermano.estado] || 'Inactivo'}</strong>
+            {hermano.estado_desde && (
+              <span style={{ color: '#666' }}> · Desde el {new Date(hermano.estado_desde + 'T00:00:00').toLocaleDateString('es-AR')}</span>
+            )}
+            {hermano.estado_motivo && (
+              <span style={{ display: 'block', fontSize: '12px', color: '#666', marginTop: '2px' }}>{hermano.estado_motivo}</span>
+            )}
+          </div>
+          <span style={{ fontSize: '11px', fontWeight: '600', padding: '4px 10px', borderRadius: '12px', backgroundColor: tieneRegistroHistorico ? '#EAF3DE' : '#FEF3D6', color: tieneRegistroHistorico ? '#27500A' : '#854F0B' }}>
+            {tieneRegistroHistorico ? 'Asentado en Registro Histórico' : 'Sin asiento en Registro Histórico'}
+          </span>
+        </div>
+      )}
 
       {/* TARJETA DE SITUACIÓN CON EL TESORO */}
       {(esTesorero || esSecretarioOVM) && (
@@ -679,7 +980,7 @@ export default function SuperDetalleHermano() {
                       <th style={{ padding: '8px' }}>Monto</th>
                       <th style={{ padding: '8px' }}>Desglose / Notas</th>
                       <th style={{ padding: '8px' }}>Registrado por</th>
-                      {esTesorero && <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>}
+                      {puedeAnularFinanzas && <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -689,7 +990,7 @@ export default function SuperDetalleHermano() {
                         <td style={{ padding: '10px 8px', color: '#3B6D11', fontWeight: '600' }}>+{formatPesos(p.monto)}</td>
                         <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{p.notas || '—'}</td>
                         <td style={{ padding: '10px 8px', color: '#888' }}>{p.registrado_por || '—'}</td>
-                        {esTesorero && (
+                        {puedeAnularFinanzas && (
                           <td style={{ padding: '10px 8px', textAlign: 'right' }}>
                             <button 
                               onClick={() => handleAnularPago(p.id, p.monto)}
@@ -705,8 +1006,8 @@ export default function SuperDetalleHermano() {
                 </table>
               )
             ) : filtroHistorial === 'cargos' ? (
-              // TABLA SOLO CARGOS Y DEVENGAMIENTOS
-              movimientos.filter(m => m.accion !== 'pago_registrado').length === 0 ? (
+              // TABLA SOLO CARGOS Y DEVENGAMIENTOS VIGENTES
+              movimientos.filter(m => ['cargo_extraordinario', 'devengamiento_cuota'].includes(m.accion)).length === 0 ? (
                 <p style={{ fontSize: '13px', color: '#888', margin: 0, padding: '1rem' }}>No hay cargos ni devengamientos registrados.</p>
               ) : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
@@ -717,20 +1018,31 @@ export default function SuperDetalleHermano() {
                       <th style={{ padding: '8px' }}>Monto</th>
                       <th style={{ padding: '8px' }}>Detalle</th>
                       <th style={{ padding: '8px' }}>Usuario</th>
+                      {puedeAnularFinanzas && <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {movimientos.filter(m => m.accion !== 'pago_registrado').map(m => (
+                    {movimientos.filter(m => ['cargo_extraordinario', 'devengamiento_cuota'].includes(m.accion)).map(m => (
                       <tr key={m.id} style={{ borderBottom: '1px solid #f0efe9' }}>
                         <td style={{ padding: '10px 8px', color: '#666' }}>{new Date(m.created_at).toLocaleDateString('es-AR')}</td>
                         <td style={{ padding: '10px 8px' }}>
                           <span style={{ fontSize: '11px', fontWeight: '600', padding: '2px 8px', borderRadius: '10px', backgroundColor: m.accion === 'cargo_extraordinario' ? '#FEF3D6' : '#FCEBEB', color: m.accion === 'cargo_extraordinario' ? '#854F0B' : '#791F1F' }}>
-                            {m.accion === 'cargo_extraordinario' ? 'Cargo Extraordinario' : 'Devengamiento'}
+                            {m.accion === 'cargo_extraordinario' ? 'Cargo Extraordinario' : 'Cápita / Devengamiento'}
                           </span>
                         </td>
                         <td style={{ padding: '10px 8px', color: '#A32D2D', fontWeight: '600' }}>-{formatPesos(m.monto || 0)}</td>
                         <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{m.detalle}</td>
                         <td style={{ padding: '10px 8px', color: '#888' }}>{m.usuario}</td>
+                        {puedeAnularFinanzas && (
+                          <td style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button
+                              onClick={() => { setMovimientoAAnular(m); setMotivoAnulacion('') }}
+                              style={{ background: 'none', border: 'none', color: '#A32D2D', cursor: 'pointer', fontSize: '12px', textDecoration: 'underline', fontWeight: '600' }}
+                            >
+                              Anular
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -749,14 +1061,36 @@ export default function SuperDetalleHermano() {
                       <th style={{ padding: '8px' }}>Monto</th>
                       <th style={{ padding: '8px' }}>Detalle / Concepto</th>
                       <th style={{ padding: '8px' }}>Registrado por</th>
+                      {puedeAnularFinanzas && <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {movimientos.map(m => {
                       const esPago = m.accion === 'pago_registrado'
                       const esCargo = m.accion === 'cargo_extraordinario'
+                      const esDevengamiento = m.accion === 'devengamiento_cuota'
+                      const esAnulacionCargo = m.accion === 'cargo_anulado' || m.accion === 'devengamiento_anulado'
+                      const esAnulacionPago = m.accion === 'pago_anulado'
+                      const esAnulable = esCargo || esDevengamiento
+
+                      let badgeBg = '#FCEBEB'
+                      let badgeColor = '#791F1F'
+                      let badgeTexto = 'Cápita / Devengamiento'
+                      if (esPago) {
+                        badgeBg = '#EAF3DE'; badgeColor = '#27500A'; badgeTexto = 'Pago'
+                      } else if (esCargo) {
+                        badgeBg = '#FEF3D6'; badgeColor = '#854F0B'; badgeTexto = 'Cargo Extraordinario'
+                      } else if (esAnulacionCargo) {
+                        badgeBg = '#F1EFE8'; badgeColor = '#555'; badgeTexto = m.accion === 'devengamiento_anulado' ? 'Cápita Anulada' : 'Cargo Anulado'
+                      } else if (esAnulacionPago) {
+                        badgeBg = '#F1EFE8'; badgeColor = '#555'; badgeTexto = 'Pago Anulado'
+                      }
+
+                      const signo = (esPago || esAnulacionCargo) ? '+' : '-'
+                      const montoColor = esPago ? '#3B6D11' : esAnulacionCargo ? '#555' : esAnulacionPago ? '#888' : '#A32D2D'
+
                       return (
-                        <tr key={m.id} style={{ borderBottom: '1px solid #f0efe9' }}>
+                        <tr key={m.id} style={{ borderBottom: '1px solid #f0efe9', opacity: (esAnulacionCargo || esAnulacionPago) ? 0.8 : 1 }}>
                           <td style={{ padding: '10px 8px', color: '#666' }}>{new Date(m.created_at).toLocaleDateString('es-AR')}</td>
                           <td style={{ padding: '10px 8px' }}>
                             <span style={{
@@ -764,17 +1098,32 @@ export default function SuperDetalleHermano() {
                               fontWeight: '600',
                               padding: '2px 8px',
                               borderRadius: '10px',
-                              backgroundColor: esPago ? '#EAF3DE' : esCargo ? '#FEF3D6' : '#FCEBEB',
-                              color: esPago ? '#27500A' : esCargo ? '#854F0B' : '#791F1F'
+                              backgroundColor: badgeBg,
+                              color: badgeColor,
+                              whiteSpace: 'nowrap'
                             }}>
-                              {esPago ? 'Pago' : esCargo ? 'Cargo Extraordinario' : 'Devengamiento'}
+                              {badgeTexto}
                             </span>
                           </td>
-                          <td style={{ padding: '10px 8px', fontWeight: '600', color: esPago ? '#3B6D11' : '#A32D2D' }}>
-                            {esPago ? '+' : '-'}{formatPesos(m.monto || 0)}
+                          <td style={{ padding: '10px 8px', fontWeight: '600', color: montoColor, whiteSpace: 'nowrap' }}>
+                            {signo}{formatPesos(m.monto || 0)}
                           </td>
                           <td style={{ padding: '10px 8px', color: '#1a1a2e' }}>{m.detalle}</td>
                           <td style={{ padding: '10px 8px', color: '#888' }}>{m.usuario}</td>
+                          {puedeAnularFinanzas && (
+                            <td style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              {esAnulable ? (
+                                <button
+                                  onClick={() => { setMovimientoAAnular(m); setMotivoAnulacion('') }}
+                                  style={{ background: 'none', border: 'none', color: '#A32D2D', cursor: 'pointer', fontSize: '12px', textDecoration: 'underline', fontWeight: '600' }}
+                                >
+                                  Anular
+                                </button>
+                              ) : (
+                                <span style={{ color: '#ccc', fontSize: '12px' }}>—</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       )
                     })}

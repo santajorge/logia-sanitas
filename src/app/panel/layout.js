@@ -52,17 +52,22 @@ function LayoutInterno({ children }) {
     // Si todavía está leyendo el pasaporte, no hacemos nada
     if (cargandoAuth) return
 
-    // Si el usuario por algún motivo no existe, lo sacamos al login
+    // Si el usuario por algún motivo no existe o no está activo, lo sacamos al login
     if (!usuario) {
-      router.push('/') // Cambiá esto por la ruta de tu login si es distinta
+      router.push('/login')
       return
     }
+
+    const esRutaCuadroLogico = pathname.startsWith('/panel/tesoreria/hermanos')
 
     // Blindaje de cada área: si la ruta empieza con la palabra prohibida y no tiene el rol, ¡afuera!
     if (pathname.startsWith('/panel/secretaria') && !veSecretaria) {
       router.push('/panel/mi-perfil')
     } 
-    else if (pathname.startsWith('/panel/tesoreria') && !veTesoreria) {
+    else if (esRutaCuadroLogico && !(veTesoreria || veSecretaria)) {
+      router.push('/panel/mi-perfil')
+    }
+    else if (pathname.startsWith('/panel/tesoreria') && !esRutaCuadroLogico && !veTesoreria) {
       router.push('/panel/mi-perfil')
     } 
     else if (pathname.startsWith('/panel/hospitalario') && !veHospitalario) {

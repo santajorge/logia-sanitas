@@ -1,16 +1,6 @@
-import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { Resend } from 'resend'
-
-// Claves de entorno
-const CRON_SECRET = process.env.CRON_SECRET
-const resend = new Resend(process.env.RESEND_API_KEY)
-
-// Cliente Admin con la Llave Maestra (salta RLS)
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-)
+import { requireCronOrRole, escapeHtml } from '@/lib/supabase-server'
 
 const MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -18,6 +8,7 @@ const MESES = [
 ]
 
 async function procesarDevengamiento({
+  supabaseAdmin,
   mes,
   anio,
   enviar_emails = true,
@@ -25,6 +16,7 @@ async function procesarDevengamiento({
   usuario = 'sistema',
   preview = false
 }) {
+  const resend = new Resend(process.env.RESEND_API_KEY)
   const ahora = new Date()
   const targetAnio = parseInt(anio) || ahora.getFullYear()
   const targetMes = parseInt(mes) || (ahora.getMonth() + 1) // 1-12
@@ -36,7 +28,7 @@ async function procesarDevengamiento({
   const fechaReferencia = new Date(Date.UTC(targetAnio, targetMes - 1, 1)).toISOString().split('T')[0]
   const hoy = ahora.toISOString().split('T')[0]
 
-  // Traer hermanos activos
+  // Traer hermanos activos (doble verificación: activo = true y estado = 'activo')
   const { data: hermanos, error: errHermanos } = await supabaseAdmin
     .from('hermanos')
     .select(`
@@ -44,6 +36,7 @@ async function procesarDevengamiento({
       tipos_cuota (id, nombre)
     `)
     .eq('activo', true)
+    .eq('estado', 'activo')
 
   if (errHermanos) throw errHermanos
 
@@ -158,9 +151,9 @@ async function procesarDevengamiento({
                   <p style="color: #ffffff; margin: 5px 0 0; font-size: 12px; opacity: 0.8;">N° 763 - Oriente de Rosario</p>
                 </div>
                 <div style="padding: 40px 30px;">
-                  <p style="font-size: 16px; color: #333; margin-top: 0;">Q.·.H.·. <strong>${hermano.nombre} ${hermano.apellido}</strong>,</p>
+                  <p style="font-size: 16px; color: #333; margin-top: 0;">Q.·.H.·. <strong>${escapeHtml(hermano.nombre)} ${escapeHtml(hermano.apellido)}</strong>,</p>
                   <p style="font-size: 14px; color: #555; line-height: 1.6;">
-                    Se ha procesado el devengamiento de la cápita mensual correspondiente a <strong>${nombreMes} ${targetAnio}</strong> como <strong>${hermano.tipos_cuota?.nombre || 'Hermano'}</strong>.
+                    Se ha procesado el devengamiento de la cápita mensual correspondiente a <strong>${escapeHtml(nombreMes)} ${targetAnio}</strong> como <strong>${escapeHtml(hermano.tipos_cuota?.nombre || 'Hermano')}</strong>.
                   </p>
                   <div style="background-color: #fafaf8; border: 1px solid #e8e6e0; border-radius: 8px; padding: 25px; margin: 30px 0; text-align: center;">
                     <p style="margin: 0; font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px;">Monto Devengado</p>
@@ -172,7 +165,7 @@ async function procesarDevengamiento({
                     </p>
                   </div>
                   <p style="font-size: 13px; color: #666; line-height: 1.6;">
-                    Recordá que podés regularizar tu situación contactando al H.·. Tesorero o realizando una transferencia al alias de la Logia (SANITAS.2026.LEMON).
+                    Recordá que podés regularizar tu situación contactando al H.·. Tesorero o realizando una transferencia al alias de la Logia (${escapeHtml(process.env.ALIAS_TRANSFERENCIA || 'SANITAS.2026.LEMON')}).
                   </p>
                   <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #f0efe9; text-align: center;">
                     <p style="font-size: 12px; color: #aaa; margin: 0;">S.·. F.·. U.·.</p>
@@ -200,28 +193,30 @@ async function procesarDevengamiento({
   }
 }
 
-// Endpoint GET tradicional (llamado por cron de Vercel/Supabase o preview por query param)
+// Endpoint GET (llamado por cron con CRON_SECRET o preview desde el panel autenticado)
 export async function GET(request) {
+  const auth = await requireCronOrRole(request, ['Tesorero', 'Venerable Maestro'])
+  if (!auth.ok) return auth.response
+
   const { searchParams } = new URL(request.url)
-  const secret = searchParams.get('secret')
-
-  if (!secret || secret !== CRON_SECRET) {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  }
-
   const mes = searchParams.get('mes')
   const anio = searchParams.get('anio')
   const preview = searchParams.get('preview') === 'true'
   const forzar = searchParams.get('forzar') === 'true'
   const enviar_emails = searchParams.get('enviar_emails') !== 'false'
 
+  const responsable = auth.isCron
+    ? 'cron_sistema'
+    : `${auth.hermano.nombre} ${auth.hermano.apellido}`.trim()
+
   try {
     const res = await procesarDevengamiento({
+      supabaseAdmin: auth.admin,
       mes,
       anio,
       enviar_emails,
       forzar,
-      usuario: 'cron_sistema',
+      usuario: responsable,
       preview
     })
     return NextResponse.json(res)
@@ -230,30 +225,32 @@ export async function GET(request) {
   }
 }
 
-// Endpoint POST para el botón de devengamiento manual del Tesorero
+// Endpoint POST para el botón de devengamiento manual del Tesorero / VM
 export async function POST(request) {
+  const auth = await requireCronOrRole(request, ['Tesorero', 'Venerable Maestro'])
+  if (!auth.ok) return auth.response
+
   try {
     const body = await request.json().catch(() => ({}))
     const {
-      secret,
       mes,
       anio,
       enviar_emails = true,
       forzar = false,
-      usuario = 'Tesorero (manual)',
       preview = false
     } = body
 
-    if (!secret || secret !== CRON_SECRET) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-    }
+    const responsable = auth.isCron
+      ? 'cron_sistema'
+      : `${auth.hermano.nombre} ${auth.hermano.apellido} (manual)`.trim()
 
     const res = await procesarDevengamiento({
+      supabaseAdmin: auth.admin,
       mes,
       anio,
       enviar_emails,
       forzar,
-      usuario,
+      usuario: responsable,
       preview
     })
 

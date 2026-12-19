@@ -7,9 +7,21 @@ import Link from 'next/link'
 export default function IngresosVariosPage() {
   const [ingresos, setIngresos] = useState([])
   const [cargando, setCargando] = useState(true)
+  const [eliminandoId, setEliminandoId] = useState(null)
+  const [usuarioActual, setUsuarioActual] = useState(null)
 
   useEffect(() => {
     async function cargarIngresos() {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session?.user) {
+        const { data: perfil } = await supabase
+          .from('hermanos')
+          .select('nombre, apellido, rol_oficial')
+          .eq('user_id', session.user.id)
+          .single()
+        if (perfil) setUsuarioActual(perfil)
+      }
+
       const { data, error } = await supabase
         .from('ingresos_varios')
         .select('*')
@@ -23,6 +35,37 @@ export default function IngresosVariosPage() {
 
     cargarIngresos()
   }, [])
+
+  async function handleEliminarIngreso(ingreso) {
+    const confirmar = window.confirm(
+      `¿Eliminar el ingreso "${ingreso.descripcion}" por ${formatPesos(ingreso.monto)}? Se actualizará el fondo en caja y quedará asentado en auditoría.`
+    )
+    if (!confirmar) return
+
+    setEliminandoId(ingreso.id)
+    try {
+      const { error } = await supabase.from('ingresos_varios').delete().eq('id', ingreso.id)
+      if (error) throw error
+
+      const responsable = usuarioActual?.nombre
+        ? `${usuarioActual.nombre} ${usuarioActual.apellido || ''}`.trim()
+        : 'Tesorero'
+
+      await supabase.from('auditoria').insert({
+        accion: 'ingreso_vario_anulado',
+        monto: Number(ingreso.monto),
+        detalle: `Ingreso vario eliminado: ${ingreso.categoria} - ${ingreso.descripcion} (${formatPesos(ingreso.monto)}, fecha ${ingreso.fecha}) por ${responsable}.`,
+        usuario: responsable
+      })
+
+      setIngresos(prev => prev.filter(i => i.id !== ingreso.id))
+    } catch (err) {
+      console.error('Error al eliminar ingreso:', err)
+      alert('No se pudo eliminar el ingreso. Intentá nuevamente.')
+    } finally {
+      setEliminandoId(null)
+    }
+  }
 
   function formatPesos(monto) {
     return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(monto)
@@ -75,6 +118,7 @@ export default function IngresosVariosPage() {
                   <th style={estiloTh}>Descripción</th>
                   <th style={estiloTh}>Monto</th>
                   <th style={estiloTh}>Comprobante</th>
+                  <th style={{ ...estiloTh, textAlign: 'right' }}>Acción</th>
                 </tr>
               </thead>
               <tbody>
@@ -96,6 +140,24 @@ export default function IngresosVariosPage() {
                           Ver link
                         </a>
                       ) : '—'}
+                    </td>
+                    <td style={{ ...estiloTd, textAlign: 'right' }}>
+                      <button
+                        onClick={() => handleEliminarIngreso(ingreso)}
+                        disabled={eliminandoId === ingreso.id}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#A32D2D',
+                          cursor: eliminandoId === ingreso.id ? 'not-allowed' : 'pointer',
+                          fontSize: '12px',
+                          textDecoration: 'underline',
+                          fontWeight: '600',
+                          opacity: eliminandoId === ingreso.id ? 0.5 : 1
+                        }}
+                      >
+                        {eliminandoId === ingreso.id ? 'Anulando...' : 'Anular'}
+                      </button>
                     </td>
                   </tr>
                 ))}

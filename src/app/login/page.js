@@ -18,22 +18,33 @@ export default function Login() {
     setError('')
     setCargando(true)
 
-    // 1. Supabase valida el email y la contraseña reales
-    const { error: authError } = await supabase.auth.signInWithPassword({
+    // 1. Supabase valida el email y la contraseña reales y establece las cookies SSR
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
 
-    if (authError) {
+    if (authError || !authData?.user) {
       setError('Credenciales incorrectas. Verificá tu correo y contraseña.')
       setCargando(false)
       return
     }
 
-    // 2. Si Supabase aprueba, pedimos la cookie para el middleware
-    await fetch('/api/auth/login', { method: 'POST' })
+    // 2. Verificamos que el hermano esté activo en el Cuadro Lógico
+    const { data: hermano } = await supabase
+      .from('hermanos')
+      .select('activo, estado')
+      .eq('user_id', authData.user.id)
+      .single()
 
-    // 3. Redirigimos al nuevo panel central
+    if (!hermano || !hermano.activo || hermano.estado !== 'activo') {
+      await supabase.auth.signOut()
+      setError('Tu cuenta no se encuentra activa en el Cuadro Lógico. Consultá con Secretaría.')
+      setCargando(false)
+      return
+    }
+
+    // 3. Redirigimos al panel central
     router.push('/panel')
     router.refresh()
   }
@@ -49,7 +60,7 @@ export default function Login() {
 
       <div style={{ marginBottom: '2rem', textAlign: 'center' }}>
         <Image
-          src="logo-sanitas.png"
+          src="/logo-sanitas.png"
           alt="Logo Logia Sanitas Sanitatum"
           width={130}
           height={130}

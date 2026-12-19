@@ -13,7 +13,7 @@ export default function DashboardTesoro() {
     
     setEnviando(true)
     try {
-      const response = await fetch('/api/tesoreria/notificar?secret=logia763sanitas2025')
+      const response = await fetch('/api/tesoreria/notificar', { method: 'POST' })
       const data = await response.json()
       
       if (data.ok) {
@@ -46,7 +46,7 @@ export default function DashboardTesoro() {
   const cargarPreviewDevengar = async (m, a) => {
     setCargandoPreview(true)
     try {
-      const res = await fetch(`/api/tesoreria/devengar?secret=logia763sanitas2025&preview=true&mes=${m}&anio=${a}`)
+      const res = await fetch(`/api/tesoreria/devengar?preview=true&mes=${m}&anio=${a}`)
       const data = await res.json()
       if (data.ok) {
         setPreviewInfo(data)
@@ -77,12 +77,10 @@ export default function DashboardTesoro() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          secret: 'logia763sanitas2025',
           mes: mesDevengar,
           anio: anioDevengar,
           enviar_emails: enviarEmailsDevengar,
-          forzar: forzarDevengar,
-          usuario: 'Tesorero (manual)'
+          forzar: forzarDevengar
         })
       })
       const data = await res.json()
@@ -101,7 +99,7 @@ export default function DashboardTesoro() {
 
   // --------------------------------
   // Sumamos balanceHistorico al estado inicial
-  const [stats, setStats] = useState({ activos: 0, deudaTotal: 0, ingresosMes: 0, egresosMes: 0, balanceHistorico: 0 })
+  const [stats, setStats] = useState({ activos: 0, deudaTotal: 0, deudaInactivos: 0, ingresosMes: 0, egresosMes: 0, balanceHistorico: 0 })
   const [ultimosIngresos, setUltimosIngresos] = useState([])
   const [ultimosEgresos, setUltimosEgresos] = useState([])
   const [ultimosPagos, setUltimosPagos] = useState([])
@@ -110,10 +108,13 @@ export default function DashboardTesoro() {
   async function cargarDatos() {
     // 1. Stats Generales (Hermanos)
     const { data: hermanos } = await supabase.from('hermanos').select('saldo, activo, estado')
-    let activos = 0, deudaTotal = 0
+    let activos = 0, deudaTotal = 0, deudaInactivos = 0
     if (hermanos) {
-      activos = hermanos.filter(h => h.activo && h.estado === 'activo').length
-      deudaTotal = hermanos.reduce((acc, h) => (h.saldo < 0 ? acc + Math.abs(h.saldo) : acc), 0)
+      const hermanosActivos = hermanos.filter(h => h.activo && h.estado === 'activo')
+      const hermanosInactivos = hermanos.filter(h => !h.activo || h.estado !== 'activo')
+      activos = hermanosActivos.length
+      deudaTotal = hermanosActivos.reduce((acc, h) => (h.saldo < 0 ? acc + Math.abs(h.saldo) : acc), 0)
+      deudaInactivos = hermanosInactivos.reduce((acc, h) => (h.saldo < 0 ? acc + Math.abs(h.saldo) : acc), 0)
     }
 
     // 2. Lógica Financiera (Histórica y Mensual)
@@ -138,7 +139,8 @@ export default function DashboardTesoro() {
     
     setStats({ 
       activos, 
-      deudaTotal, 
+      deudaTotal,
+      deudaInactivos,
       ingresosMes: pagosMes + ingresosVMes, 
       egresosMes,
       balanceHistorico 
@@ -477,7 +479,12 @@ export default function DashboardTesoro() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
         <Tarjeta label="Fondo en Caja (Total)" valor={formatPesos(stats.balanceHistorico)} color="#1a1a2e" />
         <Tarjeta label="Hermanos Activos" valor={stats.activos} color="#1a1a2e" />
-        <Tarjeta label="Deuda a Recuperar" valor={formatPesos(stats.deudaTotal)} color="#A32D2D" />
+        <Tarjeta
+          label="Deuda a Recuperar"
+          valor={formatPesos(stats.deudaTotal)}
+          color="#A32D2D"
+          subtitulo={stats.deudaInactivos > 0 ? `+ ${formatPesos(stats.deudaInactivos)} en bajas/inactivos` : null}
+        />
         <Tarjeta label="Ingresos del Mes" valor={formatPesos(stats.ingresosMes)} color="#3B6D11" />
         <Tarjeta label="Egresos del Mes" valor={formatPesos(stats.egresosMes)} color="#A32D2D" />
         <Tarjeta label="Balance del Mes" valor={formatPesos(balanceMensual)} color={balanceMensual >= 0 ? '#3B6D11' : '#A32D2D'} />
@@ -551,11 +558,12 @@ export default function DashboardTesoro() {
   )
 }
 
-function Tarjeta({ label, valor, color }) {
+function Tarjeta({ label, valor, color, subtitulo = null }) {
   return (
     <div style={{ backgroundColor: '#ffffff', border: '0.5px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <p style={{ fontSize: '12px', color: '#888', fontWeight: '500', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>{label}</p>
       <p style={{ fontSize: '24px', fontWeight: '600', color: color, margin: 0 }}>{valor}</p>
+      {subtitulo && <p style={{ fontSize: '11px', color: '#888', margin: 0 }}>{subtitulo}</p>}
     </div>
   )
 }

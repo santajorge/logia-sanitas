@@ -1,11 +1,14 @@
 // src/app/api/secretaria/enviar-aplomo/route.js
 import { Resend } from 'resend'
 import { NextResponse } from 'next/server'
-
-const resend = new Resend(process.env.RESEND_API_KEY)
+import { requireRole, escapeHtml } from '@/lib/supabase-server'
 
 export async function POST(request) {
+  const auth = await requireRole(['Secretario', 'Venerable Maestro'])
+  if (!auth.ok) return auth.response
+
   try {
+    const resend = new Resend(process.env.RESEND_API_KEY)
     const { email, nombreAplomador, candidato, telefonoCandidato } = await request.json()
 
     if (!email || !nombreAplomador || !candidato) {
@@ -15,7 +18,7 @@ export async function POST(request) {
     const { error: errMail } = await resend.emails.send({
       from: 'Secretaría Logia Sanitas <secretaria@logiasanitas763.com.ar>',
       to: email,
-      subject: `Designación de Aplomo — Profano ${candidato}`,
+      subject: `Designación de Aplomo — Profano ${String(candidato).replace(/[\r\n]+/g, ' ')}`,
       html: templateMail({ nombreAplomador, candidato, telefonoCandidato })
     })
 
@@ -28,6 +31,11 @@ export async function POST(request) {
 }
 
 function templateMail({ nombreAplomador, candidato, telefonoCandidato }) {
+  const safeNombre = escapeHtml(nombreAplomador)
+  const safeCandidato = escapeHtml(candidato)
+  const safeTelDisplay = escapeHtml(telefonoCandidato || 'No registrado')
+  const safeTelHref = String(telefonoCandidato || '').replace(/[^0-9+\-\s()]/g, '')
+
   return `
 <!DOCTYPE html>
 <html lang="es">
@@ -44,18 +52,18 @@ function templateMail({ nombreAplomador, candidato, telefonoCandidato }) {
           </tr>
           <tr>
             <td style="padding:32px;">
-              <p style="font-size:20px;color:#1a1a2e;">Q.·.H.·. ${nombreAplomador}</p>
+              <p style="font-size:20px;color:#1a1a2e;">Q.·.H.·. ${safeNombre}</p>
               <p style="font-size:14px;color:#444;line-height:1.6;">
                 Por disposición del V.·.M.·., has sido designado para el aplomo del siguiente candidato:
               </p>
               
               <div style="background-color:#fafaf8;border-left:4px solid #1a1a2e;padding:16px;margin:24px 0;">
                 <p style="margin:0;font-size:12px;color:#888;text-transform:uppercase;">Profano</p>
-                <p style="margin:4px 0 0;font-size:18px;font-weight:600;color:#1a1a2e;">${candidato}</p>
+                <p style="margin:4px 0 0;font-size:18px;font-weight:600;color:#1a1a2e;">${safeCandidato}</p>
                 
                 <p style="margin:12px 0 0;font-size:12px;color:#888;text-transform:uppercase;">Teléfono de contacto</p>
                 <p style="margin:4px 0 0;font-size:16px;color:#1a1a2e;font-weight:500;">
-                  <a href="tel:${telefonoCandidato}" style="color:#1a1a2e;text-decoration:none;">${telefonoCandidato || 'No registrado'}</a>
+                  ${safeTelHref ? `<a href="tel:${safeTelHref}" style="color:#1a1a2e;text-decoration:none;">${safeTelDisplay}</a>` : safeTelDisplay}
                 </p>
               </div>
 

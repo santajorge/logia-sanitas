@@ -29,15 +29,17 @@ export default function RegistroHistoricoPage() {
         return
       }
 
-      // 2. Traer los datos cruzando las tablas (CORREGIDO)
+      // 2. Traer los datos cruzando las tablas
       const { data, error } = await supabase
         .from('libro_negro')
         .select(`
-          id, 
-          tipo_registro, /* <-- Corregido el nombre de la columna */
-          fecha_resolucion, 
-          acta_nro, 
+          id,
+          tipo_registro,
+          fecha_resolucion,
+          acta_nro,
           motivo,
+          hermano_id,
+          candidato_id,
           hermanos (nombre, apellido),
           candidatos (nombre, apellido)
         `)
@@ -96,26 +98,27 @@ export default function RegistroHistoricoPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
             {registros.map(reg => {
             
-            // Lógica actualizada para los nuevos términos de la DB
-            const esHermano = reg.tipo_registro && reg.tipo_registro.includes('Hermano')
+            const esHermano = Boolean(reg.hermano_id) || (reg.tipo_registro && reg.tipo_registro.includes('Hermano'))
+            const esRenunciaOBaja = reg.tipo_registro === 'Hermano Renunciado / En Sueños' || reg.tipo_registro === 'Hermano Baja Administrativa'
             
-            // Si las relaciones (hermanos/candidatos) vienen nulas, evitamos que la app se rompa
             const nombreCompleto = esHermano 
               ? `${reg.hermanos?.apellido || 'N/A'}, ${reg.hermanos?.nombre || 'N/A'}`
               : `${reg.candidatos?.apellido || 'N/A'}, ${reg.candidatos?.nombre || 'N/A'}`
+
+            const badgeBg = !esHermano ? '#FAEEDA' : esRenunciaOBaja ? '#F1EFE8' : '#FCEBEB'
+            const badgeColor = !esHermano ? '#854F0B' : esRenunciaOBaja ? '#444441' : '#A32D2D'
             
             return (
               <div key={reg.id} style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 6px rgba(0,0,0,0.02)' }}>
                 
                 {/* ENCABEZADO DE LA TARJETA */}
                 <div style={{ backgroundColor: '#fafaf8', padding: '1rem 1.5rem', borderBottom: '1px solid #e8e6e0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {esHermano ? <UserMinus size={18} color="#A32D2D" /> : <UserX size={18} color="#854F0B" />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    {esHermano ? <UserMinus size={18} color={badgeColor} /> : <UserX size={18} color="#854F0B" />}
                     <h3 style={{ fontSize: '16px', fontWeight: '600', color: '#1a1a2e', margin: 0 }}>
                       {nombreCompleto}
                     </h3>
-                    <span style={{ fontSize: '11px', fontWeight: '600', padding: '3px 8px', borderRadius: '6px', backgroundColor: esHermano ? '#FCEBEB' : '#FAEEDA', color: esHermano ? '#A32D2D' : '#854F0B', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      {/* Mostramos el tipo exacto que viene de la DB */}
+                    <span style={{ fontSize: '11px', fontWeight: '600', padding: '3px 8px', borderRadius: '6px', backgroundColor: badgeBg, color: badgeColor, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                       {reg.tipo_registro} 
                     </span>
                   </div>

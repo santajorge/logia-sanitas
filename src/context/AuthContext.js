@@ -10,27 +10,38 @@ export function AuthProvider({ children }) {
   const [cargandoAuth, setCargandoAuth] = useState(true)
 
   useEffect(() => {
+    let mounted = true
+
     async function cargarPerfil() {
-      const { data: { session } } = await supabase.auth.getSession()
+      const { data: { user } } = await supabase.auth.getUser()
       
-      if (session?.user) {
+      if (user) {
         // Traemos todos los datos del hermano logueado
         const { data: hermano } = await supabase
           .from('hermanos')
           .select('*') 
-          .eq('user_id', session.user.id)
+          .eq('user_id', user.id)
           .single()
         
-        if (hermano) setUsuario(hermano)
+        if (mounted && hermano && hermano.activo && hermano.estado === 'activo') {
+          setUsuario(hermano)
+        } else if (mounted) {
+          await supabase.auth.signOut()
+          setUsuario(null)
+        }
       }
       
       // Mantenemos tu temporizador para que se vea la animación del Templo
       setTimeout(() => {
-        setCargandoAuth(false)
+        if (mounted) setCargandoAuth(false)
       }, 2800)
     }
 
     cargarPerfil()
+
+    return () => {
+      mounted = false
+    }
   }, [])
 
   return (

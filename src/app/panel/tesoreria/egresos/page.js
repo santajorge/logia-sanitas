@@ -7,9 +7,21 @@ import Link from 'next/link'
 export default function EgresosPage() {
   const [egresos, setEgresos] = useState([])
   const [cargando, setCargando] = useState(true)
+  const [eliminandoId, setEliminandoId] = useState(null)
+  const [usuarioActual, setUsuarioActual] = useState(null)
 
   useEffect(() => {
     async function cargarEgresos() {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session?.user) {
+        const { data: perfil } = await supabase
+          .from('hermanos')
+          .select('nombre, apellido, rol_oficial')
+          .eq('user_id', session.user.id)
+          .single()
+        if (perfil) setUsuarioActual(perfil)
+      }
+
       const { data, error } = await supabase
         .from('egresos')
         .select('*')
@@ -22,6 +34,37 @@ export default function EgresosPage() {
     }
     cargarEgresos()
   }, [])
+
+  async function handleEliminarEgreso(egreso) {
+    const confirmar = window.confirm(
+      `¿Eliminar el egreso "${egreso.descripcion}" por ${formatPesos(egreso.monto)}? Se actualizará el fondo en caja y quedará asentado en auditoría.`
+    )
+    if (!confirmar) return
+
+    setEliminandoId(egreso.id)
+    try {
+      const { error } = await supabase.from('egresos').delete().eq('id', egreso.id)
+      if (error) throw error
+
+      const responsable = usuarioActual?.nombre
+        ? `${usuarioActual.nombre} ${usuarioActual.apellido || ''}`.trim()
+        : 'Tesorero'
+
+      await supabase.from('auditoria').insert({
+        accion: 'egreso_anulado',
+        monto: Number(egreso.monto),
+        detalle: `Egreso eliminado: ${egreso.categoria} - ${egreso.descripcion} (${formatPesos(egreso.monto)}, fecha ${egreso.fecha}) por ${responsable}.`,
+        usuario: responsable
+      })
+
+      setEgresos(prev => prev.filter(e => e.id !== egreso.id))
+    } catch (err) {
+      console.error('Error al eliminar egreso:', err)
+      alert('No se pudo eliminar el egreso. Intentá nuevamente.')
+    } finally {
+      setEliminandoId(null)
+    }
+  }
 
   function formatPesos(monto) {
     return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(monto)
@@ -74,6 +117,7 @@ export default function EgresosPage() {
                   <th style={estiloTh}>Descripción</th>
                   <th style={estiloTh}>Monto</th>
                   <th style={estiloTh}>Comprobante</th>
+                  <th style={{ ...estiloTh, textAlign: 'right' }}>Acción</th>
                 </tr>
               </thead>
               <tbody>
@@ -95,6 +139,24 @@ export default function EgresosPage() {
                           Ver link
                         </a>
                       ) : '—'}
+                    </td>
+                    <td style={{ ...estiloTd, textAlign: 'right' }}>
+                      <button
+                        onClick={() => handleEliminarEgreso(egreso)}
+                        disabled={eliminandoId === egreso.id}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#A32D2D',
+                          cursor: eliminandoId === egreso.id ? 'not-allowed' : 'pointer',
+                          fontSize: '12px',
+                          textDecoration: 'underline',
+                          fontWeight: '600',
+                          opacity: eliminandoId === egreso.id ? 0.5 : 1
+                        }}
+                      >
+                        {eliminandoId === egreso.id ? 'Anulando...' : 'Anular'}
+                      </button>
                     </td>
                   </tr>
                 ))}
