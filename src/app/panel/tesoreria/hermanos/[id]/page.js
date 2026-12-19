@@ -62,6 +62,18 @@ const OPCIONES_BAJA = [
   }
 ]
 
+const ROLES_OFICIALES = [
+  'Venerable Maestro',
+  '1er Vigilante',
+  '2do Vigilante',
+  'Secretario',
+  'Tesorero',
+  'Hospitalario',
+  'Maestro',
+  'Compañero',
+  'Aprendiz'
+]
+
 const ETIQUETAS_ESTADO = {
   activo: 'Activo',
   renunciado: 'Renuncia',
@@ -95,6 +107,17 @@ export default function SuperDetalleHermano() {
   const [tieneRegistroHistorico, setTieneRegistroHistorico] = useState(false)
   const [expedienteAdmision, setExpedienteAdmision] = useState(null)
   const [aplomadoresExpediente, setAplomadoresExpediente] = useState([])
+  const [tiposCuota, setTiposCuota] = useState([])
+  const [editandoAdmin, setEditandoAdmin] = useState(false)
+  const [guardandoAdmin, setGuardandoAdmin] = useState(false)
+  const [formAdmin, setFormAdmin] = useState({
+    grado: '1',
+    rol_oficial: 'Aprendiz',
+    tipo_cuota_id: '',
+    exento: false,
+    exento_hasta: '',
+    exento_motivo: ''
+  })
   const [formBaja, setFormBaja] = useState({
     opcionKey: 'renunciado',
     fecha_resolucion: new Date().toISOString().split('T')[0],
@@ -157,7 +180,22 @@ export default function SuperDetalleHermano() {
       setHermano(datosHermano)
       if (datosHermano) {
         setFormContacto({ email: datosHermano.email || '', telefono: datosHermano.telefono || '' })
+        setFormAdmin({
+          grado: String(datosHermano.grado || 1),
+          rol_oficial: datosHermano.rol_oficial || 'Aprendiz',
+          tipo_cuota_id: datosHermano.tipo_cuota_id || '',
+          exento: Boolean(datosHermano.exento),
+          exento_hasta: datosHermano.exento_hasta || '',
+          exento_motivo: datosHermano.exento_motivo || ''
+        })
       }
+
+      const { data: tiposData } = await supabase
+        .from('tipos_cuota')
+        .select('id, nombre')
+        .eq('activo', true)
+        .order('nombre')
+      setTiposCuota(tiposData || [])
 
       const { data: historialPagos } = await supabase
         .from('pagos')
@@ -225,6 +263,42 @@ export default function SuperDetalleHermano() {
       setEditandoContacto(false)
     }
     setGuardandoContacto(false)
+  }
+
+  const handleGuardarAdmin = async (e) => {
+    e.preventDefault()
+    setGuardandoAdmin(true)
+
+    const payload = {}
+    if (esSecretarioOVM) {
+      payload.grado = parseInt(formAdmin.grado)
+      payload.rol_oficial = formAdmin.rol_oficial || null
+    }
+    if (esTesorero || esVenerable) {
+      payload.tipo_cuota_id = formAdmin.tipo_cuota_id || null
+      payload.exento = Boolean(formAdmin.exento)
+      payload.exento_hasta = formAdmin.exento && formAdmin.exento_hasta ? formAdmin.exento_hasta : null
+      payload.exento_motivo = formAdmin.exento && formAdmin.exento_motivo.trim() ? formAdmin.exento_motivo.trim() : null
+    }
+
+    const { error } = await supabase
+      .from('hermanos')
+      .update(payload)
+      .eq('id', id)
+
+    if (!error) {
+      const cuotaNombre = tiposCuota.find((t) => t.id === payload.tipo_cuota_id)?.nombre
+      setHermano((prev) => ({
+        ...prev,
+        ...payload,
+        tipos_cuota: cuotaNombre ? { nombre: cuotaNombre } : prev.tipos_cuota
+      }))
+      setEditandoAdmin(false)
+    } else {
+      console.error('Error al actualizar datos administrativos:', error)
+      alert(`No se pudieron guardar los cambios: ${error.message}`)
+    }
+    setGuardandoAdmin(false)
   }
 
   const handleActualizarCampo = async (campo, valor) => {
@@ -967,6 +1041,167 @@ export default function SuperDetalleHermano() {
         </div>
 
       </div>
+
+      {/* TARJETA DE DATOS ADMINISTRATIVOS, CUOTA Y EXENCIÓN */}
+      {(esSecretarioOVM || esTesorero) && (
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', marginBottom: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #f0efe9', paddingBottom: '8px' }}>
+            <h3 style={{ fontSize: '12px', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
+              Cargo Oficial, Categoría de Cápita y Exención
+            </h3>
+            {!editandoAdmin && (
+              <button
+                type="button"
+                onClick={() => setEditandoAdmin(true)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#CDA434', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: '600', padding: 0 }}
+              >
+                <Edit size={15} /> Editar
+              </button>
+            )}
+          </div>
+
+          {editandoAdmin ? (
+            <form onSubmit={handleGuardarAdmin}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '1rem' }}>
+                {esSecretarioOVM && (
+                  <>
+                    <div>
+                      <label style={estiloLabelModal}>Grado</label>
+                      <select
+                        value={formAdmin.grado}
+                        onChange={(e) => setFormAdmin({ ...formAdmin, grado: e.target.value })}
+                        style={estiloInputEdicion}
+                      >
+                        <option value="1">1° — Aprendiz</option>
+                        <option value="2">2° — Compañero</option>
+                        <option value="3">3° — Maestro</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={estiloLabelModal}>Cargo / Rol Oficial</label>
+                      <select
+                        value={formAdmin.rol_oficial}
+                        onChange={(e) => setFormAdmin({ ...formAdmin, rol_oficial: e.target.value })}
+                        style={estiloInputEdicion}
+                      >
+                        {ROLES_OFICIALES.map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+
+                {(esTesorero || esVenerable) && (
+                  <div>
+                    <label style={estiloLabelModal}>Tipo de Cápita</label>
+                    <select
+                      value={formAdmin.tipo_cuota_id}
+                      onChange={(e) => setFormAdmin({ ...formAdmin, tipo_cuota_id: e.target.value })}
+                      style={estiloInputEdicion}
+                    >
+                      <option value="">-- Seleccionar --</option>
+                      {tiposCuota.map((t) => (
+                        <option key={t.id} value={t.id}>{t.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {(esTesorero || esVenerable) && (
+                <div style={{ backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '8px', padding: '12px', marginBottom: '1rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '500', color: '#1a1a2e', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={formAdmin.exento}
+                      onChange={(e) => setFormAdmin({ ...formAdmin, exento: e.target.checked })}
+                    />
+                    Hermano exento de cápita temporalmente
+                  </label>
+
+                  {formAdmin.exento && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '10px' }}>
+                      <div>
+                        <label style={estiloLabelModal}>Exento hasta (opcional)</label>
+                        <input
+                          type="date"
+                          value={formAdmin.exento_hasta}
+                          onChange={(e) => setFormAdmin({ ...formAdmin, exento_hasta: e.target.value })}
+                          style={estiloInputEdicion}
+                        />
+                      </div>
+                      <div>
+                        <label style={estiloLabelModal}>Motivo de exención</label>
+                        <input
+                          type="text"
+                          value={formAdmin.exento_motivo}
+                          onChange={(e) => setFormAdmin({ ...formAdmin, exento_motivo: e.target.value })}
+                          placeholder="Ej: Situación económica transitoria"
+                          style={estiloInputEdicion}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditandoAdmin(false)
+                    setFormAdmin({
+                      grado: String(hermano.grado || 1),
+                      rol_oficial: hermano.rol_oficial || 'Aprendiz',
+                      tipo_cuota_id: hermano.tipo_cuota_id || '',
+                      exento: Boolean(hermano.exento),
+                      exento_hasta: hermano.exento_hasta || '',
+                      exento_motivo: hermano.exento_motivo || ''
+                    })
+                  }}
+                  style={{ backgroundColor: '#f0efe9', color: '#666', border: 'none', padding: '8px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoAdmin}
+                  style={{ backgroundColor: '#3B6D11', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: guardandoAdmin ? 'not-allowed' : 'pointer', opacity: guardandoAdmin ? 0.7 : 1 }}
+                >
+                  {guardandoAdmin ? 'Guardando...' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', fontSize: '13px', color: '#1a1a2e' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '11px', color: '#888', textTransform: 'uppercase' }}>Grado</span>
+                <strong>{hermano.grado}° — {gradoTexto}</strong>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '11px', color: '#888', textTransform: 'uppercase' }}>Rol Oficial</span>
+                <strong>{hermano.rol_oficial || 'Sin cargo asignado'}</strong>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '11px', color: '#888', textTransform: 'uppercase' }}>Tipo de Cápita</span>
+                <strong>{hermano.tipos_cuota?.nombre || 'Cuota general'}</strong>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '11px', color: '#888', textTransform: 'uppercase' }}>Exención</span>
+                <strong>
+                  {hermano.exento
+                    ? `Vigente${hermano.exento_hasta ? ` hasta ${new Date(hermano.exento_hasta + 'T00:00:00').toLocaleDateString('es-AR')}` : ' (sin vencimiento)'}`
+                    : 'No exento'}
+                </strong>
+                {hermano.exento && hermano.exento_motivo && (
+                  <span style={{ display: 'block', fontSize: '11px', color: '#666' }}>{hermano.exento_motivo}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ANTECEDENTES DE ADMISIÓN (Solo si existe expediente vinculado y el usuario es Secretario o VM) */}
       {esSecretarioOVM && expedienteAdmision && (

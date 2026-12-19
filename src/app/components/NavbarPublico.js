@@ -2,11 +2,20 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 export default function NavbarPublico() {
   const [hoveredLink, setHoveredLink] = useState(null)
   const [menuAbierto, setMenuAbierto] = useState(false)
+
+  useEffect(() => {
+    if (!menuAbierto) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuAbierto(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [menuAbierto])
 
   const linkStyle = (id) => ({
     fontSize: '12px',
@@ -92,6 +101,7 @@ export default function NavbarPublico() {
 
       {/* Botón hamburguesa — móvil */}
       <button
+        type="button"
         onClick={() => setMenuAbierto(!menuAbierto)}
         style={{
           display: 'none',
@@ -103,7 +113,8 @@ export default function NavbarPublico() {
           gap: '5px'
         }}
         className="nav-hamburger"
-        aria-label="Menú"
+        aria-label={menuAbierto ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'}
+        aria-expanded={menuAbierto}
       >
         <span style={{ display: 'block', width: '22px', height: '2px', backgroundColor: '#CDA434' }} />
         <span style={{ display: 'block', width: '22px', height: '2px', backgroundColor: '#CDA434' }} />

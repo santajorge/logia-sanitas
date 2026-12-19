@@ -23,7 +23,7 @@ function LayoutInterno({ children }) {
   const [isMobile, setIsMobile] = useState(false)
   
   // En vez de buscar en Supabase acá, leemos el contexto global
-  const { usuario, cargandoAuth } = useAuth()
+  const { usuario, cargandoAuth, mostrarPuertas } = useAuth()
   const rol = usuario?.rol_oficial
 
   useEffect(() => {
@@ -84,16 +84,36 @@ function LayoutInterno({ children }) {
 
   // PRIMER RETURN: PANTALLA DE CARGA
   if (cargandoAuth) {
+    if (mostrarPuertas) {
+      return (
+        <div style={{ minHeight: '100vh', backgroundColor: '#000000', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#CDA434', fontFamily: 'system-ui, sans-serif' }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img 
+            src="/templo-cargando.webp"
+            alt="Abriendo las Puertas del Templo" 
+            width={180}
+            height={180}
+            style={{ width: '180px', height: 'auto', marginBottom: '1.5rem' }} 
+          />
+          <p style={{ fontSize: '13px', letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: '500', margin: 0, color: '#CDA434' }}>
+            Abriendo las Puertas del Templo...
+          </p>
+        </div>
+      )
+    }
+
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: '#000000', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#CDA434', fontFamily: 'system-ui, sans-serif' }}>
+      <div style={{ minHeight: '100vh', backgroundColor: '#1a1a2e', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#CDA434', fontFamily: 'system-ui, sans-serif', gap: '1rem' }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img 
-          src="/templo-cargando.gif"
-          alt="Abriendo las Puertas" 
-          style={{ width: '180px', marginBottom: '1.5rem' }} 
+        <img
+          src="/logo-sanitas.png"
+          alt="Logia Sanitas Sanitatum"
+          width={64}
+          height={64}
+          style={{ width: '64px', height: '64px', objectFit: 'contain' }}
         />
-        <p style={{ fontSize: '13px', letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: '500', margin: 0, color: '#CDA434' }}>
-          Abriendo las Puertas del Templo...
+        <p style={{ fontSize: '12px', letterSpacing: '0.15em', textTransform: 'uppercase', margin: 0, color: '#CDA434' }}>
+          Cargando panel...
         </p>
       </div>
     )

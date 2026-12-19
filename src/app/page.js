@@ -15,19 +15,46 @@ export const metadata = {
     siteName: 'Logia Sanitas Sanitatum N°763',
     locale: 'es_AR',
     type: 'website',
+    images: [
+      {
+        url: '/logo-sanitas.png',
+        width: 512,
+        height: 512,
+        alt: 'Logia Sanitas Sanitatum N°763',
+      },
+    ],
+  },
+}
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'Respetable Logia Sanitas Sanitatum N° 763',
+  url: 'https://logiasanitas763.com.ar',
+  logo: 'https://logiasanitas763.com.ar/logo-sanitas.png',
+  sameAs: ['https://www.instagram.com/sanitas_sanitatum/'],
+  address: {
+    '@type': 'PostalAddress',
+    addressLocality: 'Rosario',
+    addressRegion: 'Santa Fe',
+    addressCountry: 'AR',
   },
 }
 
 export default function HomePage() {
   return (
-    <div style={{ fontFamily: "'Montserrat', system-ui, sans-serif", backgroundColor: '#F5F5F5' }}>
+    <div style={{ fontFamily: 'var(--font-montserrat), system-ui, sans-serif', backgroundColor: '#F5F5F5' }}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
 
       <NavbarPublico />
 
       {/* HERO */}
       <section aria-label="Presentación" style={{ position: 'relative', height: '640px', overflow: 'hidden' }}>
         <Image
-          src="/el-medico.jpg"
+          src="/el-medico.webp"
           alt="El médico de Luke Fildes, 1891 — símbolo de la vocación sanitaria"
           fill
           style={{ objectFit: 'cover', objectPosition: 'center center' }}
@@ -63,7 +90,7 @@ export default function HomePage() {
           <p style={{
             fontSize: '18px', color: '#F5F5F5', fontStyle: 'italic',
             maxWidth: '560px', lineHeight: '1.7', marginBottom: '2rem',
-            fontFamily: 'Georgia, serif'
+            fontFamily: 'var(--font-lora), Georgia, serif'
           }}>
             &quot;Forjando la salud como un derecho universal, con Sabiduría, Justicia y Solidaridad&quot;
           </p>
@@ -90,10 +117,10 @@ export default function HomePage() {
             <h2 style={{ fontSize: '28px', fontWeight: '700', color: '#1C1C1C', marginBottom: '1.5rem' }}>
               Obreros de la salud
             </h2>
-            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '1rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '1rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               La Logia Sanitas Sanitatum fue fundada el 5 de mayo de 2023 (e.·.v.·.) como iniciativa de un grupo de masones pertenecientes al sistema de salud. No solo médicos, sino profesionales y trabajadores de diferentes áreas, todos convocados bajo la certeza de que la salud no puede abordarse desde un solo lugar.
             </p>
-            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '3rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '3rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               Lo que comenzó como la idea de un grupo de trabajo y reflexión se convirtió en algo más profundo: un taller donde la piedra bruta del sistema sanitario se pule colectivamente con herramientas masónicas, generando una mirada compleja y holística sobre la salud como derecho inalienable.
             </p>
           </AnimatedSection>
@@ -102,7 +129,7 @@ export default function HomePage() {
             <AnimatedSection delay={100}>
               <div style={{ border: '1px solid #CDA434', borderRadius: '4px', padding: '1.5rem', height: '100%' }}>
                 <p style={{ fontSize: '11px', color: '#CDA434', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: '0.75rem', fontWeight: '600' }}>Misión</p>
-                <p style={{ fontSize: '14px', color: '#444', lineHeight: '1.8', fontFamily: 'Georgia, serif' }}>
+                <p style={{ fontSize: '14px', color: '#444', lineHeight: '1.8', fontFamily: 'var(--font-lora), Georgia, serif' }}>
                   Forjar la salud como un derecho inalienable, mediante la unión de los obreros de la salud y la aplicación de las herramientas masónicas, para construir un ecosistema sanitario justo, equitativo y holístico.
                 </p>
               </div>
@@ -110,7 +137,7 @@ export default function HomePage() {
             <AnimatedSection delay={200}>
               <div style={{ border: '1px solid #CDA434', borderRadius: '4px', padding: '1.5rem', height: '100%' }}>
                 <p style={{ fontSize: '11px', color: '#CDA434', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: '0.75rem', fontWeight: '600' }}>Visión</p>
-                <p style={{ fontSize: '14px', color: '#444', lineHeight: '1.8', fontFamily: 'Georgia, serif' }}>
+                <p style={{ fontSize: '14px', color: '#444', lineHeight: '1.8', fontFamily: 'var(--font-lora), Georgia, serif' }}>
                   Ser el taller de herreros de la salud, donde se forjan líderes visionarios, capaces de esculpir la piedra bruta de la salud en una joya brillante, que ilumine el camino hacia la soberanía y la dignidad humana.
                 </p>
               </div>
@@ -131,10 +158,10 @@ export default function HomePage() {
             <h2 style={{ fontSize: '28px', fontWeight: '700', color: '#F5F5F5', marginBottom: '1.5rem' }}>
               ¿Qué es la masonería?
             </h2>
-            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.9', marginBottom: '1rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.9', marginBottom: '1rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               La masonería es la organización fraternal más antigua del mundo. Es una escuela de pensamiento y un sistema de ética basado en la convicción de que cada persona tiene la responsabilidad de mejorarse a sí misma y de contribuir al bien de su entorno. Sus principios fundamentales son la Libertad, la Igualdad y la Fraternidad, sostenidos por el lema: Ciencia, Justicia y Trabajo.
             </p>
-            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.9', marginBottom: '3rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.9', marginBottom: '3rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               No es una religión ni está afiliada a ninguna. Se eleva sobre toda clase de diferencias para ofrecer a los amantes de la verdad un terreno de entendimiento mutuo y unión fraternal, admitiendo en su seno a personas de todas las creencias, profesiones y orígenes.
             </p>
           </AnimatedSection>
@@ -154,7 +181,7 @@ export default function HomePage() {
                   <h3 style={{ fontSize: '15px', fontWeight: '600', color: '#CDA434', marginBottom: '0.5rem' }}>
                     {item.titulo}
                   </h3>
-                  <p style={{ fontSize: '13px', color: '#9e9b8e', lineHeight: '1.7', fontFamily: 'Georgia, serif' }}>
+                  <p style={{ fontSize: '13px', color: '#9e9b8e', lineHeight: '1.7', fontFamily: 'var(--font-lora), Georgia, serif' }}>
                     {item.texto}
                   </p>
                 </div>
@@ -176,7 +203,7 @@ export default function HomePage() {
             <h2 style={{ fontSize: '28px', fontWeight: '700', color: '#1C1C1C', marginBottom: '1rem' }}>
               ¿Cómo ingresar a la logia?
             </h2>
-            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '2rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#444', lineHeight: '1.9', marginBottom: '2rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               Sanitas es una logia simbólica con una identidad muy marcada en torno a la salud, pero como cualquier taller masónico trabaja los mismos grados y enseñanzas de siempre. Nuestra mirada sobre la salud como derecho universal es el prisma desde el que nos acercamos al mundo, no un requisito de admisión. Si compartís esos valores y te interesa crecer junto a una comunidad comprometida, sos bienvenido.
             </p>
           </AnimatedSection>
@@ -201,7 +228,7 @@ export default function HomePage() {
                   <h3 style={{ fontSize: '16px', fontWeight: '600', color: '#1C1C1C', marginBottom: '0.5rem' }}>
                     {item.titulo}
                   </h3>
-                  <p style={{ fontSize: '14px', color: '#666', lineHeight: '1.7', fontFamily: 'Georgia, serif' }}>
+                  <p style={{ fontSize: '14px', color: '#666', lineHeight: '1.7', fontFamily: 'var(--font-lora), Georgia, serif' }}>
                     {item.texto}
                   </p>
                 </div>
@@ -227,7 +254,7 @@ export default function HomePage() {
             <h2 style={{ fontSize: '28px', fontWeight: '700', color: '#F5F5F5', marginBottom: '1rem' }}>
               Tenidas blancas
             </h2>
-            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.8', marginBottom: '2.5rem', fontFamily: 'Georgia, serif' }}>
+            <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.8', marginBottom: '2.5rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
               Las tenidas blancas son encuentros abiertos donde masones y público en general comparten reflexión, debate y fraternidad en torno a la salud como bien común. Las próximas fechas se publicarán en nuestra web y en Instagram.
             </p>
             <div style={{
@@ -296,13 +323,13 @@ export default function HomePage() {
         >
           masoneria-argentina.org.ar
         </a>
-        <p style={{ fontSize: '11px', color: '#555', marginTop: '1rem' }}>
+        <p style={{ fontSize: '11px', color: '#b5b2a6', marginTop: '1rem' }}>
            © 2026 Logia Sanitas Sanitatum. Todos los derechos reservados. Desarrollado por{' '}
           <a 
             href="https://www.instagram.com/santaweb.studio/" 
             target="_blank" 
             rel="noopener noreferrer" 
-            style={{ color: '#555', textDecoration: 'underline' }}
+            style={{ color: '#d5d2c8', textDecoration: 'underline' }}
           >
             Santa | Web & UX Studio
           </a>
