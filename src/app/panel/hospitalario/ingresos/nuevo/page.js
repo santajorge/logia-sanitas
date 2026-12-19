@@ -16,7 +16,7 @@ export default function NuevoIngresoHospitalario() {
 
   const [form, setForm] = useState({
     monto: '',
-    fecha: new Date().toISOString().split('T'),
+    fecha: new Date().toISOString().split('T')[0],
     tenida_id: '',
     notas: ''
   })
@@ -34,7 +34,7 @@ export default function NuevoIngresoHospitalario() {
         setTenidas(data)
         // Si hay tenidas, preseleccionamos la primera por comodidad
         if (data.length > 0) {
-          setForm(prev => ({ ...prev, tenida_id: data.id }))
+          setForm(prev => ({ ...prev, tenida_id: data[0].id }))
         }
       }
       setCargando(false)

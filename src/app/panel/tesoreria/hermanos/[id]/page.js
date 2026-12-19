@@ -93,6 +93,8 @@ export default function SuperDetalleHermano() {
   const [guardandoBaja, setGuardandoBaja] = useState(false)
   const [reactivando, setReactivando] = useState(false)
   const [tieneRegistroHistorico, setTieneRegistroHistorico] = useState(false)
+  const [expedienteAdmision, setExpedienteAdmision] = useState(null)
+  const [aplomadoresExpediente, setAplomadoresExpediente] = useState([])
   const [formBaja, setFormBaja] = useState({
     opcionKey: 'renunciado',
     fecha_resolucion: new Date().toISOString().split('T')[0],
@@ -171,6 +173,37 @@ export default function SuperDetalleHermano() {
         .eq('hermano_id', id)
         .limit(1)
       setTieneRegistroHistorico((registrosLibro?.length || 0) > 0)
+
+      // Buscar si existe un expediente de admisión vinculado a este hermano
+      const { data: expData } = await supabase
+        .from('candidatos')
+        .select('id, boletin_nro, fecha_boletin, fecha_iniciacion, aplomador_1_id, estado_aplomo_1, aplomador_2_id, estado_aplomo_2, aplomador_3_id, estado_aplomo_3, aplomador_4_id, estado_aplomo_4')
+        .eq('hermano_id', id)
+        .limit(1)
+
+      if (expData && expData.length > 0) {
+        const exp = expData[0]
+        setExpedienteAdmision(exp)
+        const idsAplomadores = [exp.aplomador_1_id, exp.aplomador_2_id, exp.aplomador_3_id, exp.aplomador_4_id].filter(Boolean)
+        if (idsAplomadores.length > 0) {
+          const { data: aploms } = await supabase
+            .from('hermanos')
+            .select('id, nombre, apellido')
+            .in('id', idsAplomadores)
+          const mapa = {}
+          ;(aploms || []).forEach((a) => {
+            mapa[a.id] = `${a.apellido}, ${a.nombre}`
+          })
+          const lista = [1, 2, 3, 4]
+            .map((n) => ({
+              num: n,
+              nombre: exp[`aplomador_${n}_id`] ? mapa[exp[`aplomador_${n}_id`]] || 'Hermano registrado' : null,
+              dictamen: exp[`estado_aplomo_${n}`]
+            }))
+            .filter((item) => item.nombre)
+          setAplomadoresExpediente(lista)
+        }
+      }
 
       await cargarMovimientos(id)
       
@@ -934,6 +967,41 @@ export default function SuperDetalleHermano() {
         </div>
 
       </div>
+
+      {/* ANTECEDENTES DE ADMISIÓN (Solo si existe expediente vinculado y el usuario es Secretario o VM) */}
+      {esSecretarioOVM && expedienteAdmision && (
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.25rem 1.5rem', marginBottom: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '0.85rem', borderBottom: '1px solid #f0efe9', paddingBottom: '8px' }}>
+            <h3 style={{ fontSize: '12px', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <BookOpen size={15} color="#CDA434" /> Antecedentes de Admisión (Expediente Histórico)
+            </h3>
+            <Link
+              href={`/panel/secretaria/candidatos/${expedienteAdmision.id}`}
+              style={{ fontSize: '12px', color: '#1a1a2e', textDecoration: 'none', backgroundColor: '#f5f4f0', border: '1px solid #d5d2c8', padding: '4px 10px', borderRadius: '6px', fontWeight: '500' }}
+            >
+              Ver Expediente Completo
+            </Link>
+          </div>
+          <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', fontSize: '13px', color: '#444', marginBottom: aplomadoresExpediente.length > 0 ? '0.85rem' : 0 }}>
+            {expedienteAdmision.boletin_nro && (
+              <span>Boletín Gran Secretaría: <strong>N° {expedienteAdmision.boletin_nro}</strong></span>
+            )}
+            {expedienteAdmision.fecha_boletin && (
+              <span>Publicación: <strong>{new Date(expedienteAdmision.fecha_boletin + 'T00:00:00').toLocaleDateString('es-AR')}</strong></span>
+            )}
+          </div>
+          {aplomadoresExpediente.length > 0 && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {aplomadoresExpediente.map((ap) => (
+                <span key={ap.num} style={{ fontSize: '12px', backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '6px', padding: '4px 10px', color: '#1a1a2e' }}>
+                  Aplomador {ap.num}°: <strong>{ap.nombre}</strong>
+                  {ap.dictamen && ap.dictamen !== 'pendiente' ? ` (${ap.dictamen})` : ''}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* VISTA DE HISTORIAL DE TESORERÍA INTEGRADO */}
       {(esTesorero || esSecretarioOVM) && (

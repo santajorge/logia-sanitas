@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase'
 
 export default function PaseDeLista() {
   const params = useParams()
-  const id = Array.isArray(params?.id) ? params.id : params?.id
+  const id = Array.isArray(params?.id) ? params.id[0] : params?.id
   const router = useRouter()
 
   const [tenida, setTenida] = useState(null)
@@ -43,6 +43,7 @@ export default function PaseDeLista() {
         .from('hermanos')
         .select('id, nombre, apellido, grado, rol_oficial')
         .eq('activo', true)
+        .eq('estado', 'activo')
         .gte('grado', dataTenida.grado)
         .order('grado', { ascending: false })
         .order('apellido', { ascending: true })

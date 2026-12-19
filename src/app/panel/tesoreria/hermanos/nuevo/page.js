@@ -80,19 +80,46 @@ export default function NuevoHermanoPage() {
       grado: parseInt(form.grado),
       tipo_cuota_id: form.tipo_cuota_id,
       activo: form.activo,
+      estado: form.activo ? 'activo' : 'baja',
       exento: form.exento,
       exento_hasta: form.exento && form.exento_hasta ? form.exento_hasta : null,
       exento_motivo: form.exento && form.exento_motivo ? form.exento_motivo.trim() : null,
       saldo: parseFloat(form.saldo) || 0,
     }
 
-    const { error: err } = await supabase.from('hermanos').insert(datos)
+    const { data: nuevoHermano, error: err } = await supabase
+      .from('hermanos')
+      .insert(datos)
+      .select('id')
+      .single()
 
     if (err) {
       setError('Ocurrió un error al guardar. Intentá de nuevo.')
       console.error(err)
       setCargando(false)
       return
+    }
+
+    // Si existe un candidato activo en el tablero con el mismo email, lo archivamos automáticamente como 'iniciado'
+    if (nuevoHermano?.id && datos.email) {
+      const { data: candCoincidente } = await supabase
+        .from('candidatos')
+        .select('id, fecha_iniciacion')
+        .ilike('email', datos.email)
+        .in('estado', ['contacto', 'circulacion', 'aplomacion', 'aprobado'])
+        .limit(1)
+
+      if (candCoincidente && candCoincidente.length > 0) {
+        const cand = candCoincidente[0]
+        await supabase
+          .from('candidatos')
+          .update({
+            estado: 'iniciado',
+            hermano_id: nuevoHermano.id,
+            fecha_iniciacion: cand.fecha_iniciacion || new Date().toISOString().split('T')[0],
+          })
+          .eq('id', cand.id)
+      }
     }
 
     // Si todo salió bien, volvemos al panel principal

@@ -4,15 +4,18 @@ import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
-import { Mail, Phone, Edit, Check, X, User, ArrowLeft } from 'lucide-react'
+import { Mail, Phone, Edit, Check, User, ArrowLeft, Award, ExternalLink } from 'lucide-react'
 
 export default function LegajoCandidato() {
   const params = useParams()
-  const id = Array.isArray(params?.id) ? params.id : params?.id
+  const id = Array.isArray(params?.id) ? params.id[0] : params?.id
   const router = useRouter()
 
   const [candidato, setCandidato] = useState(null)
   const [hermanos, setHermanos] = useState([])
+  const [tiposCuota, setTiposCuota] = useState([])
+  const [tipoCuotaSeleccionado, setTipoCuotaSeleccionado] = useState('')
+  const [iniciando, setIniciando] = useState(false)
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
   const [mensaje, setMensaje] = useState({ tipo: '', texto: '' })
@@ -33,7 +36,14 @@ export default function LegajoCandidato() {
         .from('hermanos')
         .select('id, nombre, apellido, email')
         .eq('activo', true)
-        .eq('grado', 3) 
+        .eq('estado', 'activo')
+        .eq('grado', 3)
+
+      const { data: tipos } = await supabase
+        .from('tipos_cuota')
+        .select('id, nombre')
+        .eq('activo', true)
+        .order('nombre')
 
       if (cand) {
         setCandidato(cand)
@@ -41,6 +51,10 @@ export default function LegajoCandidato() {
         if (cand.aplomador_4_id) setMostrarCuartoAplomo(true)
       }
       if (herms) setHermanos(herms)
+      if (tipos) {
+        setTiposCuota(tipos)
+        if (tipos.length > 0) setTipoCuotaSeleccionado(tipos[0].id)
+      }
 
       setCargando(false)
     }
@@ -64,9 +78,11 @@ export default function LegajoCandidato() {
       setMensaje({ tipo: 'exito', texto: 'Guardado correctamente.' })
       
       if (campo.includes('aplomador_') && valor) {
-        const num = campo.split('_') 
-        await supabase.from('candidatos').update({ [`aplomo_${num}_notificado`]: false }).eq('id', id)
-        setCandidato(prev => ({ ...prev, [`aplomo_${num}_notificado`]: false }))
+        const num = campo.split('_')[1]
+        if (num) {
+          await supabase.from('candidatos').update({ [`aplomo_${num}_notificado`]: false }).eq('id', id)
+          setCandidato(prev => ({ ...prev, [`aplomo_${num}_notificado`]: false }))
+        }
       }
 
       setTimeout(() => setMensaje({ tipo: '', texto: '' }), 3000)
@@ -89,6 +105,7 @@ export default function LegajoCandidato() {
     try {
       const res = await fetch('/api/secretaria/enviar-aplomo', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: hermano.email,
           nombreAplomador: hermano.nombre,
@@ -119,6 +136,39 @@ export default function LegajoCandidato() {
     } else {
       setMensaje({ tipo: 'error', texto: 'Error al mover al candidato.' })
       setGuardando(false)
+    }
+  }
+
+  const handleConfirmarIniciacion = async () => {
+    const confirmar = window.confirm(
+      `¿Confirmás la iniciación de ${candidato.nombre} ${candidato.apellido}? Pasará al Cuadro Lógico (Grado 1) y su expediente quedará archivado en el Historial de Iniciados.`
+    )
+    if (!confirmar) return
+
+    setIniciando(true)
+    try {
+      const res = await fetch('/api/secretaria/iniciar-candidato', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidato_id: id,
+          fecha_iniciacion: candidato.fecha_iniciacion || new Date().toISOString().split('T')[0],
+          tipo_cuota_id: tipoCuotaSeleccionado || null
+        })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        setMensaje({ tipo: 'error', texto: data.error || 'No se pudo confirmar la iniciación.' })
+        return
+      }
+
+      setCandidato((prev) => ({ ...prev, estado: 'iniciado', hermano_id: data.hermano_id }))
+      setMensaje({ tipo: 'exito', texto: data.mensaje })
+    } catch (err) {
+      console.error(err)
+      setMensaje({ tipo: 'error', texto: 'Error de conexión al confirmar la iniciación.' })
+    } finally {
+      setIniciando(false)
     }
   }
 
@@ -322,34 +372,81 @@ export default function LegajoCandidato() {
       </div>
       
       {/* BLOQUE FINAL: INICIACIÓN */}
-      <div style={{ backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <div style={{ flex: '1 1 250px' }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '600', color: '#1a1a2e', margin: '0 0 4px' }}>Iniciación</h3>
-          {hayDesfavorable && <p style={{ fontSize: '12px', color: '#A32D2D', margin: 0 }}>✖ Candidato rechazado (Aplomo desfavorable).</p>}
-          {!hayDesfavorable && listoParaIniciar && <p style={{ fontSize: '12px', color: '#3B6D11', margin: 0 }}>✓ El candidato cumple todos los requisitos.</p>}
-          {!hayDesfavorable && !listoParaIniciar && <p style={{ fontSize: '12px', color: '#888', margin: 0 }}>Faltan requisitos para habilitar la iniciación.</p>}
-          
-          {/* --- NUEVO: ETIQUETA DE TESORERÍA --- */}
-          {candidato.fecha_iniciacion && (
-            <div style={{ marginTop: '8px', display: 'inline-block', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '600', backgroundColor: candidato.derechos_pagados ? '#EAF3DE' : '#FFF4E5', color: candidato.derechos_pagados ? '#27500A' : '#854F0B', border: `1px solid ${candidato.derechos_pagados ? '#b8d598' : '#e8cfa6'}` }}>
-              Derechos de Iniciación: {candidato.derechos_pagados ? 'PAGADOS' : 'PENDIENTES DE COBRO'}
-            </div>
+      {candidato.estado === 'iniciado' ? (
+        <div style={{ backgroundColor: '#EAF3DE', border: '1px solid #b8d598', borderRadius: '12px', padding: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <h3 style={{ fontSize: '15px', fontWeight: '600', color: '#27500A', margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Award size={18} /> Hermano Iniciado — Expediente Archivado
+            </h3>
+            <p style={{ fontSize: '13px', color: '#325C13', margin: 0 }}>
+              Iniciado el {candidato.fecha_iniciacion ? new Date(candidato.fecha_iniciacion + 'T00:00:00').toLocaleDateString('es-AR') : 'fecha registrada'}. Este legajo se conserva en el Historial de Iniciados junto con sus aplomadores.
+            </p>
+          </div>
+          {candidato.hermano_id && (
+            <Link
+              href={`/panel/tesoreria/hermanos/${candidato.hermano_id}`}
+              style={{ fontSize: '13px', padding: '10px 18px', borderRadius: '8px', backgroundColor: '#1a1a2e', color: '#ffffff', textDecoration: 'none', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              Ver Ficha en Cuadro Lógico <ExternalLink size={14} />
+            </Link>
           )}
         </div>
-        
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          {listoParaIniciar && !hayDesfavorable && (
-            <div>
-              <label style={{ fontSize: '11px', color: '#888', display: 'block', marginBottom: '4px', textTransform: 'uppercase', fontWeight: '600' }}>Fecha Fijada *</label>
-              <input type="date" value={candidato.fecha_iniciacion || ''} onChange={(e) => handleActualizarCampo('fecha_iniciacion', e.target.value)} style={{ padding: '8px 12px', border: '1px solid #888', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1a1a2e', backgroundColor: '#ffffff', fontWeight: '600' }} />
-            </div>
-          )}
+      ) : (
+        <div style={{ backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div style={{ flex: '1 1 250px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', color: '#1a1a2e', margin: '0 0 4px' }}>Iniciación</h3>
+            {hayDesfavorable && <p style={{ fontSize: '12px', color: '#A32D2D', margin: 0 }}>✖ Candidato rechazado (Aplomo desfavorable).</p>}
+            {!hayDesfavorable && listoParaIniciar && <p style={{ fontSize: '12px', color: '#3B6D11', margin: 0 }}>✓ El candidato cumple todos los requisitos.</p>}
+            {!hayDesfavorable && !listoParaIniciar && <p style={{ fontSize: '12px', color: '#888', margin: 0 }}>Faltan requisitos para habilitar la iniciación.</p>}
+            
+            {candidato.fecha_iniciacion && (
+              <div style={{ marginTop: '8px', display: 'inline-block', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '600', backgroundColor: candidato.derechos_pagados ? '#EAF3DE' : '#FFF4E5', color: candidato.derechos_pagados ? '#27500A' : '#854F0B', border: `1px solid ${candidato.derechos_pagados ? '#b8d598' : '#e8cfa6'}` }}>
+                Derechos de Iniciación: {candidato.derechos_pagados ? 'PAGADOS' : 'PENDIENTES DE COBRO'}
+              </div>
+            )}
+          </div>
           
-          <button onClick={handleProgramarIniciacion} disabled={!listoParaIniciar || hayDesfavorable || guardando || !candidato?.fecha_iniciacion} style={{ fontSize: '13px', padding: '10px 20px', borderRadius: '8px', border: 'none', backgroundColor: (listoParaIniciar && !hayDesfavorable && candidato?.fecha_iniciacion) ? '#3B6D11' : '#c8c5b8', color: '#ffffff', cursor: (listoParaIniciar && !hayDesfavorable && candidato?.fecha_iniciacion) ? 'pointer' : 'not-allowed', fontWeight: '600', marginTop: (listoParaIniciar && !hayDesfavorable) ? '18px' : '0' }}>
-            Aprobar y Mover al Tablero
-          </button>
+          <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            {((listoParaIniciar && !hayDesfavorable) || candidato.estado === 'aprobado') && (
+              <div>
+                <label style={{ fontSize: '11px', color: '#888', display: 'block', marginBottom: '4px', textTransform: 'uppercase', fontWeight: '600' }}>Fecha Fijada *</label>
+                <input type="date" value={candidato.fecha_iniciacion || ''} onChange={(e) => handleActualizarCampo('fecha_iniciacion', e.target.value)} style={{ padding: '8px 12px', border: '1px solid #888', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1a1a2e', backgroundColor: '#ffffff', fontWeight: '600' }} />
+              </div>
+            )}
+
+            {candidato.estado !== 'aprobado' ? (
+              <button onClick={handleProgramarIniciacion} disabled={!listoParaIniciar || hayDesfavorable || guardando || !candidato?.fecha_iniciacion} style={{ fontSize: '13px', padding: '10px 20px', borderRadius: '8px', border: 'none', backgroundColor: (listoParaIniciar && !hayDesfavorable && candidato?.fecha_iniciacion) ? '#3B6D11' : '#c8c5b8', color: '#ffffff', cursor: (listoParaIniciar && !hayDesfavorable && candidato?.fecha_iniciacion) ? 'pointer' : 'not-allowed', fontWeight: '600' }}>
+                Aprobar y Mover al Tablero
+              </button>
+            ) : (
+              <>
+                {tiposCuota.length > 0 && (
+                  <div>
+                    <label style={{ fontSize: '11px', color: '#888', display: 'block', marginBottom: '4px', textTransform: 'uppercase', fontWeight: '600' }}>Cápita al ingresar</label>
+                    <select
+                      value={tipoCuotaSeleccionado}
+                      onChange={(e) => setTipoCuotaSeleccionado(e.target.value)}
+                      style={{ padding: '9px 10px', border: '1px solid #c8c5b8', borderRadius: '8px', fontSize: '13px', backgroundColor: '#fff', color: '#1a1a2e' }}
+                    >
+                      {tiposCuota.map((t) => (
+                        <option key={t.id} value={t.id}>{t.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleConfirmarIniciacion}
+                  disabled={iniciando}
+                  style={{ fontSize: '13px', padding: '10px 20px', borderRadius: '8px', border: 'none', backgroundColor: '#3B6D11', color: '#ffffff', cursor: iniciando ? 'not-allowed' : 'pointer', opacity: iniciando ? 0.7 : 1, fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Award size={15} /> {iniciando ? 'Procesando...' : 'Confirmar Iniciación y Pasar al Cuadro'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
     </div>
   )

@@ -15,8 +15,8 @@ export default function NuevoEgresoHospitalario() {
 
   const [form, setForm] = useState({
     monto: '',
-    fecha: new Date().toISOString().split('T'),
-    tipo_destino: 'hermano', // 'hermano', 'subsidio_nacimiento', 'institucion'
+    fecha: new Date().toISOString().split('T')[0],
+    tipo_destino: 'Ayuda a Hermano', // 'Ayuda a Hermano', 'Subsidio por Nacimiento', 'Donación Institucional', 'Otro'
     hermano_id: '',
     institucion: '',
     descripcion: ''
@@ -29,12 +29,13 @@ export default function NuevoEgresoHospitalario() {
         .from('hermanos')
         .select('id, nombre, apellido')
         .eq('activo', true)
+        .eq('estado', 'activo')
         .order('apellido', { ascending: true })
 
       if (!error && data) {
         setHermanos(data)
         if (data.length > 0) {
-          setForm(prev => ({ ...prev, hermano_id: data.id }))
+          setForm(prev => ({ ...prev, hermano_id: data[0].id }))
         }
       }
       setCargando(false)
@@ -60,7 +61,7 @@ export default function NuevoEgresoHospitalario() {
       return
     }
 
-    if (form.tipo_destino === 'institucion' && !form.institucion.trim()) {
+    if (form.tipo_destino === 'Donación Institucional' && !form.institucion.trim()) {
       setError('Tenés que escribir el nombre de la institución destinataria.')
       setGuardando(false)
       return
@@ -72,14 +73,18 @@ export default function NuevoEgresoHospitalario() {
       return
     }
 
+    const esDestinoHermano =
+      form.tipo_destino === 'Ayuda a Hermano' ||
+      form.tipo_destino === 'Subsidio por Nacimiento'
+
     // Preparamos el bloque de datos asegurándonos de limpiar lo que no se usa
     const datosEgreso = {
       monto: parseFloat(form.monto),
       fecha: form.fecha,
       tipo_destino: form.tipo_destino,
       descripcion: form.descripcion.trim(),
-      hermano_id: (form.tipo_destino === 'hermano' || form.tipo_destino === 'subsidio_nacimiento') ? form.hermano_id : null,
-      institucion: form.tipo_destino === 'institucion' ? form.institucion.trim() : null
+      hermano_id: esDestinoHermano ? form.hermano_id : null,
+      institucion: form.tipo_destino === 'Donación Institucional' ? form.institucion.trim() : null
     }
 
     const { error: errInsert } = await supabase
@@ -163,14 +168,15 @@ export default function NuevoEgresoHospitalario() {
               onChange={handleChange}
               style={estiloInput}
             >
-              <option value="hermano">Asistencia a un Hermano</option>
-              <option value="subsidio_nacimiento">Subsidio por Nacimiento (Sobrino)</option>
-              <option value="institucion">Donación a Institución Profana</option>
+              <option value="Ayuda a Hermano">Asistencia a un Hermano</option>
+              <option value="Subsidio por Nacimiento">Subsidio por Nacimiento (Sobrino)</option>
+              <option value="Donación Institucional">Donación a Institución Profana</option>
+              <option value="Otro">Otro destino solidario</option>
             </select>
           </div>
 
           {/* RENDERIZADO CONDICIONAL: Selector de H:. o Input Profano */}
-          {(form.tipo_destino === 'hermano' || form.tipo_destino === 'subsidio_nacimiento') ? (
+          {(form.tipo_destino === 'Ayuda a Hermano' || form.tipo_destino === 'Subsidio por Nacimiento') ? (
             <div style={{ marginBottom: '1rem' }}>
               <label style={estiloLabel}>Hermano Destinatario *</label>
               {cargando ? (
@@ -193,7 +199,7 @@ export default function NuevoEgresoHospitalario() {
                 </select>
               )}
             </div>
-          ) : (
+          ) : form.tipo_destino === 'Donación Institucional' ? (
             <div style={{ marginBottom: '1rem' }}>
               <label style={estiloLabel}>Nombre de la Institución *</label>
               <input
@@ -206,7 +212,7 @@ export default function NuevoEgresoHospitalario() {
                 style={estiloInput}
               />
             </div>
-          )}
+          ) : null}
 
           <div style={{ marginBottom: '1.5rem' }}>
             <label style={estiloLabel}>Detalles / Descripción *</label>

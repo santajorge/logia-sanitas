@@ -3,22 +3,31 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 import Link from 'next/link'
 
 const CATEGORIAS = ['SFU', 'Gran Logia', 'Gastos varios']
 
 export default function NuevoEgresoPage() {
   const router = useRouter()
+  const { usuario } = useAuth()
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState(null)
+
+  const nombreUsuario = usuario?.nombre
+    ? `${usuario.nombre} ${usuario.apellido || ''}`.trim()
+    : ''
 
   const [form, setForm] = useState({
     categoria: 'SFU',
     monto: '',
     fecha: new Date().toISOString().split('T')[0],
     descripcion: '',
-    registrado_por: '',
+    comprobante_url: '',
+    registrado_por: null,
   })
+
+  const registradoPorValor = form.registrado_por ?? nombreUsuario
 
   function handleChange(e) {
     const { name, value } = e.target
@@ -40,7 +49,7 @@ export default function NuevoEgresoPage() {
       setCargando(false)
       return
     }
-    if (!form.registrado_por.trim()) {
+    if (!registradoPorValor.trim()) {
       setError('Indicá quién está registrando este egreso.')
       setCargando(false)
       return
@@ -51,7 +60,8 @@ export default function NuevoEgresoPage() {
       monto: parseFloat(form.monto),
       fecha: form.fecha,
       descripcion: form.descripcion.trim(),
-      registrado_por: form.registrado_por.trim(),
+      comprobante_url: form.comprobante_url.trim() || null,
+      registrado_por: registradoPorValor.trim(),
     }
 
     const { error: err } = await supabase.from('egresos').insert(datos)
@@ -168,12 +178,25 @@ export default function NuevoEgresoPage() {
             </div>
           </div>
 
+          {/* Comprobante URL opcional */}
+          <div style={{ marginBottom: '12px' }}>
+            <label style={estiloLabel}>Enlace de comprobante (opcional)</label>
+            <input
+              name="comprobante_url"
+              type="url"
+              value={form.comprobante_url}
+              onChange={handleChange}
+              placeholder="https://drive.google.com/..."
+              style={estiloInput}
+            />
+          </div>
+
           {/* Registrado por */}
           <div>
             <label style={estiloLabel}>Registrado por *</label>
             <input
               name="registrado_por"
-              value={form.registrado_por}
+              value={registradoPorValor}
               onChange={handleChange}
               placeholder="Nombre del tesorero"
               style={estiloInput}
@@ -216,7 +239,7 @@ export default function NuevoEgresoPage() {
           >
             {cargando ? 'Guardando...' : 'Guardar egreso'}
           </button>
-          <Link href="/panel/tesoreria" style={estiloBoton}>
+          <Link href="/panel/tesoreria/egresos" style={estiloBoton}>
             Cancelar
           </Link>
         </div>

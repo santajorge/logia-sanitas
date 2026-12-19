@@ -4,6 +4,33 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
+async function obtenerTiposConCuota() {
+  const { data: tipos, error: errTipos } = await supabase
+    .from('tipos_cuota')
+    .select('*')
+    .eq('activo', true)
+    .order('nombre')
+
+  if (errTipos || !tipos) {
+    if (errTipos) console.error('Error al cargar tipos:', errTipos)
+    return null
+  }
+
+  return Promise.all(
+    tipos.map(async (tipo) => {
+      const { data: cuota } = await supabase
+        .from('cuotas')
+        .select('importe, vigencia_desde, notas')
+        .eq('tipo_cuota_id', tipo.id)
+        .order('vigencia_desde', { ascending: false })
+        .limit(1)
+        .single()
+
+      return { ...tipo, cuotaActual: cuota }
+    })
+  )
+}
+
 export default function ConfiguracionPage() {
   const router = useRouter()
   const [tiposCuota, setTiposCuota] = useState([])
@@ -15,58 +42,31 @@ export default function ConfiguracionPage() {
   const [form, setForm] = useState({
     tipo_cuota_id: '',
     importe: '',
-    vigencia_desde: new Date().toISOString().split('T'),
+    vigencia_desde: new Date().toISOString().split('T')[0],
     notas: 'Actualización de cuota'
   })
 
-useEffect(() => {
-    // 1. Metemos la función adentro del useEffect
-    async function cargarDatos() {
-      setCargando(true)
-      
-      // Traemos los tipos de cuota activos
-      const { data: tipos, error: errTipos } = await supabase
-        .from('tipos_cuota')
-        .select('*')
-        .eq('activo', true)
-        .order('nombre')
+  useEffect(() => {
+    let activo = true
 
-      if (errTipos) {
-        console.error('Error al cargar tipos:', errTipos)
-        setCargando(false)
-        return
+    obtenerTiposConCuota().then((tiposConCuota) => {
+      if (!activo) return
+      if (tiposConCuota) {
+        setTiposCuota(tiposConCuota)
+        setForm((f) => {
+          if (!f.tipo_cuota_id && tiposConCuota.length > 0) {
+            return { ...f, tipo_cuota_id: tiposConCuota[0].id }
+          }
+          return f
+        })
       }
-
-      // Para cada tipo, buscamos su valor más reciente
-      const tiposConCuota = await Promise.all(tipos.map(async (tipo) => {
-        const { data: cuota } = await supabase
-          .from('cuotas')
-          .select('importe, vigencia_desde, notas')
-          .eq('tipo_cuota_id', tipo.id)
-          .order('vigencia_desde', { ascending: false })
-          .limit(1)
-          .single()
-        
-        return { ...tipo, cuotaActual: cuota }
-      }))
-
-      setTiposCuota(tiposConCuota)
-      
-      // Seteamos el valor por defecto del formulario
-      setForm(f => {
-        // Solo actualizamos si el form no tiene tipo_cuota_id y hay tipos disponibles
-        if (!f.tipo_cuota_id && tiposConCuota.length > 0) {
-           return { ...f, tipo_cuota_id: tiposConCuota.id }
-        }
-        return f
-      })
-      
       setCargando(false)
-    }
+    })
 
-    // 2. La llamamos
-    cargarDatos()
-  }, []) // El array vacío hace que se ejecute solo al montar el componente
+    return () => {
+      activo = false
+    }
+  }, [])
 
   function handleChange(e) {
     const { name, value } = e.target
@@ -103,7 +103,8 @@ useEffect(() => {
 
     setExito('El nuevo valor de la cuota se registró correctamente.')
     setForm(f => ({ ...f, importe: '', notas: 'Actualización de cuota' }))
-    await cargarDatos() // Actualizamos la tabla
+    const actualizados = await obtenerTiposConCuota()
+    if (actualizados) setTiposCuota(actualizados)
     setGuardando(false)
     router.refresh()
   }

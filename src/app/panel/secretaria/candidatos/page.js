@@ -3,7 +3,18 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
-import { Edit, ShieldAlert, CheckCircle2, Send, AlertTriangle, X } from 'lucide-react'
+import {
+  Edit,
+  ShieldAlert,
+  CheckCircle2,
+  Send,
+  AlertTriangle,
+  Award,
+  Users,
+  Calendar,
+  FileText,
+  ExternalLink
+} from 'lucide-react'
 
 // Definimos las columnas de nuestro flujo activo
 const COLUMNAS = [
@@ -15,28 +26,113 @@ const COLUMNAS = [
 
 export default function TableroCandidatos() {
   const [candidatos, setCandidatos] = useState([])
+  const [iniciados, setIniciados] = useState([])
+  const [hermanosMap, setHermanosMap] = useState({})
+  const [tiposCuota, setTiposCuota] = useState([])
+  const [vista, setVista] = useState('tablero') // 'tablero' | 'iniciados'
   const [cargando, setCargando] = useState(true)
 
   // Estados para el Modal de Rechazo (Registro Histórico)
   const [modalRechazo, setModalRechazo] = useState({ visible: false, candidato: null, motivo: '' })
   const [guardandoRechazo, setGuardandoRechazo] = useState(false)
 
+  // Estados para el Modal de Confirmar Iniciación
+  const [modalIniciar, setModalIniciar] = useState({
+    visible: false,
+    candidato: null,
+    fecha_iniciacion: '',
+    tipo_cuota_id: ''
+  })
+  const [procesandoInicio, setProcesandoInicio] = useState(false)
+
   useEffect(() => {
     async function cargarCandidatos() {
-      const { data, error } = await supabase
-        .from('candidatos')
-        .select('*')
-        .in('estado', ['contacto', 'circulacion', 'aplomacion', 'aprobado'])
-        .order('created_at', { ascending: false })
+      const [resActivos, resIniciados, resHermanos, resTipos] = await Promise.all([
+        supabase
+          .from('candidatos')
+          .select('*')
+          .in('estado', ['contacto', 'circulacion', 'aplomacion', 'aprobado'])
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('candidatos')
+          .select('*')
+          .eq('estado', 'iniciado')
+          .order('fecha_iniciacion', { ascending: false }),
+        supabase.from('hermanos').select('id, nombre, apellido'),
+        supabase.from('tipos_cuota').select('id, nombre').eq('activo', true).order('nombre')
+      ])
 
-      if (!error && data) {
-        setCandidatos(data)
+      if (!resActivos.error && resActivos.data) {
+        setCandidatos(resActivos.data)
+      }
+      if (!resIniciados.error && resIniciados.data) {
+        setIniciados(resIniciados.data)
+      }
+      if (!resHermanos.error && resHermanos.data) {
+        const mapa = {}
+        resHermanos.data.forEach((h) => {
+          mapa[h.id] = `${h.apellido}, ${h.nombre}`
+        })
+        setHermanosMap(mapa)
+      }
+      if (!resTipos.error && resTipos.data) {
+        setTiposCuota(resTipos.data)
       }
       setCargando(false)
     }
 
     cargarCandidatos()
   }, [])
+
+  const abrirModalIniciar = (candidato) => {
+    setModalIniciar({
+      visible: true,
+      candidato,
+      fecha_iniciacion: candidato.fecha_iniciacion || new Date().toISOString().split('T')[0],
+      tipo_cuota_id: tiposCuota[0]?.id || ''
+    })
+  }
+
+  const confirmarIniciacion = async (e) => {
+    e.preventDefault()
+    if (!modalIniciar.candidato) return
+    setProcesandoInicio(true)
+
+    try {
+      const res = await fetch('/api/secretaria/iniciar-candidato', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidato_id: modalIniciar.candidato.id,
+          fecha_iniciacion: modalIniciar.fecha_iniciacion,
+          tipo_cuota_id: modalIniciar.tipo_cuota_id || null
+        })
+      })
+
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        alert(`No se pudo confirmar la iniciación: ${data.error || 'Error desconocido'}`)
+        return
+      }
+
+      const candIniciado = {
+        ...modalIniciar.candidato,
+        estado: 'iniciado',
+        fecha_iniciacion: modalIniciar.fecha_iniciacion,
+        hermano_id: data.hermano_id
+      }
+
+      setCandidatos((prev) => prev.filter((c) => c.id !== modalIniciar.candidato.id))
+      setIniciados((prev) => [candIniciado, ...prev])
+      setModalIniciar({ visible: false, candidato: null, fecha_iniciacion: '', tipo_cuota_id: '' })
+      alert(data.mensaje)
+    } catch (err) {
+      console.error('Error al confirmar iniciación:', err)
+      alert('Error de conexión al confirmar la iniciación.')
+    } finally {
+      setProcesandoInicio(false)
+    }
+  }
 
   // --- LÓGICA DE DRAG & DROP ---
   const handleDragStart = (e, candidatoId) => {
@@ -157,14 +253,78 @@ export default function TableroCandidatos() {
         </div>
       )}
 
+      {/* MODAL CONFIRMAR INICIACIÓN */}
+      {modalIniciar.visible && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#fff', padding: '1.75rem', borderRadius: '12px', width: '100%', maxWidth: '460px', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
+            <h2 style={{ fontSize: '18px', color: '#27500A', display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 0.75rem' }}>
+              <Award size={20} color="#3B6D11" /> Confirmar Iniciación
+            </h2>
+            <p style={{ fontSize: '13px', color: '#555', marginBottom: '1.25rem', lineHeight: '1.5' }}>
+              <strong>{modalIniciar.candidato?.nombre} {modalIniciar.candidato?.apellido}</strong> saldrá del tablero de candidatos, se archivará en el <strong>Historial de Iniciados</strong> y se dará de alta automáticamente en el <strong>Cuadro Lógico</strong> (Grado 1 — Aprendiz) si aún no existe.
+            </p>
+
+            <form onSubmit={confirmarIniciacion}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#444', marginBottom: '6px' }}>
+                  Fecha de Iniciación *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={modalIniciar.fecha_iniciacion}
+                  onChange={(e) => setModalIniciar({ ...modalIniciar, fecha_iniciacion: e.target.value })}
+                  style={{ width: '100%', padding: '9px 12px', fontSize: '13px', border: '1px solid #d1d0c8', borderRadius: '8px', color: '#1a1a2e', backgroundColor: '#fff', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              {tiposCuota.length > 0 && (
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#444', marginBottom: '6px' }}>
+                    Tipo de Cápita para el Cuadro Lógico
+                  </label>
+                  <select
+                    value={modalIniciar.tipo_cuota_id}
+                    onChange={(e) => setModalIniciar({ ...modalIniciar, tipo_cuota_id: e.target.value })}
+                    style={{ width: '100%', padding: '9px 12px', fontSize: '13px', border: '1px solid #d1d0c8', borderRadius: '8px', color: '#1a1a2e', backgroundColor: '#fff', boxSizing: 'border-box' }}
+                  >
+                    {tiposCuota.map((t) => (
+                      <option key={t.id} value={t.id}>{t.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setModalIniciar({ visible: false, candidato: null, fecha_iniciacion: '', tipo_cuota_id: '' })}
+                  disabled={procesandoInicio}
+                  style={{ padding: '9px 16px', borderRadius: '8px', border: 'none', backgroundColor: '#f0efe9', color: '#666', fontWeight: '500', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={procesandoInicio}
+                  style={{ padding: '9px 16px', borderRadius: '8px', border: 'none', backgroundColor: '#3B6D11', color: '#fff', fontWeight: '600', cursor: procesandoInicio ? 'not-allowed' : 'pointer', opacity: procesandoInicio ? 0.7 : 1, fontSize: '13px' }}
+                >
+                  {procesandoInicio ? 'Procesando...' : 'Confirmar y Pasar al Cuadro'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* CABECERA */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: '500', color: '#1a1a2e', marginBottom: '4px' }}>
             Tablero de Candidatos
           </h1>
-          <p style={{ fontSize: '13px', color: '#888' }}>
-            Arrastrá las tarjetas para avanzar a los profanos en su proceso de admisión.
+          <p style={{ fontSize: '13px', color: '#888', margin: 0 }}>
+            Arrastrá las tarjetas para avanzar a los profanos en su proceso de admisión o consultá el historial de iniciados.
           </p>
         </div>
         
@@ -176,7 +336,133 @@ export default function TableroCandidatos() {
         </Link>
       </div>
 
-      {/* CONTENEDOR DEL KANBAN */}
+      {/* PESTAÑAS TABLERO / HISTORIAL DE INICIADOS */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '1.5rem', borderBottom: '1px solid #e8e6e0', paddingBottom: '0.75rem' }}>
+        <button
+          onClick={() => setVista('tablero')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            border: '1px solid',
+            borderColor: vista === 'tablero' ? '#1a1a2e' : '#c8c5b8',
+            backgroundColor: vista === 'tablero' ? '#1a1a2e' : '#ffffff',
+            color: vista === 'tablero' ? '#ffffff' : '#555',
+            fontSize: '13px',
+            fontWeight: '600',
+            cursor: 'pointer'
+          }}
+        >
+          En Proceso ({candidatos.length})
+        </button>
+        <button
+          onClick={() => setVista('iniciados')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            border: '1px solid',
+            borderColor: vista === 'iniciados' ? '#3B6D11' : '#c8c5b8',
+            backgroundColor: vista === 'iniciados' ? '#EAF3DE' : '#ffffff',
+            color: vista === 'iniciados' ? '#27500A' : '#555',
+            fontSize: '13px',
+            fontWeight: '600',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}
+        >
+          <Award size={15} /> Historial de Iniciados ({iniciados.length})
+        </button>
+      </div>
+
+      {vista === 'iniciados' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '960px' }}>
+          {iniciados.length === 0 ? (
+            <div style={{ backgroundColor: '#ffffff', border: '1px dashed #c8c5b8', borderRadius: '12px', padding: '2.5rem', textAlign: 'center', color: '#888', fontSize: '13px' }}>
+              Aún no hay expedientes archivados de hermanos iniciados.
+            </div>
+          ) : (
+            iniciados.map((cand) => {
+              const aplomadores = [1, 2, 3, 4]
+                .map((n) => ({
+                  num: n,
+                  nombre: cand[`aplomador_${n}_id`] ? hermanosMap[cand[`aplomador_${n}_id`]] || 'Hermano registrado' : null,
+                  dictamen: cand[`estado_aplomo_${n}`]
+                }))
+                .filter((a) => a.nombre)
+
+              return (
+                <div key={cand.id} style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.25rem 1.5rem', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600', color: '#1a1a2e' }}>
+                          {cand.apellido}, {cand.nombre}
+                        </h3>
+                        <span style={{ fontSize: '11px', fontWeight: '600', padding: '2px 8px', borderRadius: '10px', backgroundColor: '#EAF3DE', color: '#27500A' }}>
+                          Iniciado
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '6px', fontSize: '12px', color: '#666' }}>
+                        {cand.fecha_iniciacion && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <Calendar size={13} color="#CDA434" /> Iniciación: <strong>{new Date(cand.fecha_iniciacion + 'T00:00:00').toLocaleDateString('es-AR')}</strong>
+                          </span>
+                        )}
+                        {cand.boletin_nro && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <FileText size={13} color="#888" /> Boletín N° {cand.boletin_nro}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <Link
+                        href={`/panel/secretaria/candidatos/${cand.id}`}
+                        style={{ fontSize: '12px', color: '#1a1a2e', textDecoration: 'none', backgroundColor: '#f5f4f0', border: '1px solid #d5d2c8', padding: '6px 12px', borderRadius: '6px', fontWeight: '500' }}
+                      >
+                        Ver Expediente
+                      </Link>
+                      {cand.hermano_id && (
+                        <Link
+                          href={`/panel/tesoreria/hermanos/${cand.hermano_id}`}
+                          style={{ fontSize: '12px', color: '#ffffff', textDecoration: 'none', backgroundColor: '#1a1a2e', padding: '6px 12px', borderRadius: '6px', fontWeight: '500', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                        >
+                          Ficha en Cuadro Lógico <ExternalLink size={12} />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Aplomadores designados */}
+                  <div style={{ backgroundColor: '#fafaf8', border: '1px solid #f0efe9', borderRadius: '8px', padding: '10px 12px' }}>
+                    <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: '600', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Users size={12} /> Aplomadores Designados
+                    </p>
+                    {aplomadores.length === 0 ? (
+                      <p style={{ margin: 0, fontSize: '12px', color: '#999' }}>Sin aplomadores registrados en el sistema.</p>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {aplomadores.map((ap) => (
+                          <span
+                            key={ap.num}
+                            style={{ fontSize: '12px', backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '6px', padding: '4px 10px', color: '#1a1a2e' }}
+                          >
+                            {ap.num}°: <strong>{ap.nombre}</strong>
+                            {ap.dictamen && ap.dictamen !== 'pendiente' ? ` (${ap.dictamen})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
+      ) : (
+      /* CONTENEDOR DEL KANBAN */
       <div style={{ display: 'flex', gap: '1rem', overflowX: 'auto', paddingBottom: '1rem', flex: 1, alignItems: 'flex-start' }}>
         
         {COLUMNAS.map(columna => {
@@ -256,6 +542,31 @@ export default function TableroCandidatos() {
                         Abrir legajo
                       </Link>
                     </div>
+
+                    {candidato.estado === 'aprobado' && (
+                      <button
+                        type="button"
+                        onClick={() => abrirModalIniciar(candidato)}
+                        style={{
+                          marginTop: '10px',
+                          width: '100%',
+                          backgroundColor: '#3B6D11',
+                          color: '#ffffff',
+                          border: 'none',
+                          padding: '7px 10px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: '600',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px'
+                        }}
+                      >
+                        <Award size={14} /> Confirmar Iniciación
+                      </button>
+                    )}
                   </div>
                 ))}
 
@@ -270,6 +581,7 @@ export default function TableroCandidatos() {
         })}
 
       </div>
+      )}
     </div>
   )
 }

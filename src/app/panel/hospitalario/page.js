@@ -50,10 +50,14 @@ export default function HospitalarioDashboard() {
       if (egresos) {
         egresos.forEach(eg => {
           totalEgresos += Number(eg.monto)
-          let titulo = 'Egreso de Beneficencia'
-          if (eg.tipo_destino === 'hermano' && eg.hermanos) titulo = `Ayuda H.·. ${eg.hermanos.apellido}`
-          if (eg.tipo_destino === 'subsidio_nacimiento' && eg.hermanos) titulo = `Subsidio Nacimiento H.·. ${eg.hermanos.apellido}`
-          if (eg.tipo_destino === 'institucion') titulo = `Donación: ${eg.institucion}`
+          let titulo = eg.tipo_destino || 'Egreso de Beneficencia'
+          if ((eg.tipo_destino === 'Ayuda a Hermano' || eg.tipo_destino === 'hermano') && eg.hermanos) {
+            titulo = `Ayuda H.·. ${eg.hermanos.apellido}`
+          } else if ((eg.tipo_destino === 'Subsidio por Nacimiento' || eg.tipo_destino === 'subsidio_nacimiento') && eg.hermanos) {
+            titulo = `Subsidio Nacimiento H.·. ${eg.hermanos.apellido}`
+          } else if (eg.tipo_destino === 'Donación Institucional' || eg.tipo_destino === 'institucion') {
+            titulo = `Donación: ${eg.institucion || 'Institución'}`
+          }
           
           historial.push({
             ...eg,

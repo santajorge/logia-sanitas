@@ -12,12 +12,15 @@ export default function MiPerfilPage() {
   const { usuario, cargandoAuth } = useAuth()
 
   const cargarDatosPerfil = useCallback(async () => {
+    if (!usuario?.id) return
     try {
       const { data, error } = await supabase
         .from('hermanos')
         .select(`
           id, nombre, apellido, email, telefono, grado, saldo,
+          exento, exento_hasta, exento_motivo,
           fecha_iniciacion, fecha_aumento, fecha_exaltacion, created_at,
+          tipos_cuota (nombre),
           pagos (id, monto, fecha),
           planchas (id, titulo, estado, fecha_presentacion, fecha_lectura),
           asistencia_instrucciones (
@@ -29,20 +32,22 @@ export default function MiPerfilPage() {
             tenidas (fecha, tipo)
           )
         `)
-        .eq('email', usuario?.email)
+        .eq('id', usuario.id)
         .single()
 
       if (error) throw error
 
       if (data) {
-        // --- TESORERÍA (Ahora mira el Saldo Real) ---
-        const estaAlDia = data.saldo >= 0; // Si es 0 o mayor, está a plomo
+        // --- TESORERÍA (Contempla exención vigente y saldo real) ---
+        const hoyISO = new Date().toISOString().split('T')[0]
+        const exencionVigente = Boolean(data.exento) && (!data.exento_hasta || data.exento_hasta >= hoyISO)
+        const estaAlDia = exencionVigente || Number(data.saldo) >= 0
         
         let ultimoMesPagoStr = 'Sin registros'
         const pagos = data.pagos || []
         
         if (pagos.length > 0) {
-          const pagosOrdenados = pagos.sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
+          const pagosOrdenados = [...pagos].sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
           const ultimoPago = pagosOrdenados[0] 
           
           if (ultimoPago && ultimoPago.fecha) {
@@ -64,13 +69,13 @@ export default function MiPerfilPage() {
         // --- ASISTENCIA A TENIDAS (Importa para todos) ---
         const asistenciasTenidas = data.asistencias || []
         const tenidasTotales = asistenciasTenidas.length
-        // Asumimos que el estado guardado es 'Presente' (Ajustalo si usás otra palabra)
         const tenidasPresente = asistenciasTenidas.filter(a => a.estado?.toLowerCase() === 'presente').length
         const porcentajeTenidas = tenidasTotales > 0 ? Math.round((tenidasPresente / tenidasTotales) * 100) : 0
 
         setPerfil({
           ...data,
           resumen: {
+            exencionVigente,
             estaAlDia,
             ultimoMesPago: ultimoMesPagoStr,
             planchasTotales: planchas.length,
@@ -86,18 +91,19 @@ export default function MiPerfilPage() {
         })
       }
     } catch (error) {
-      console.error("Error al cargar el perfil:", error.message)
+      console.error('Error al cargar el perfil:', error.message)
     } finally {
       setCargando(false)
     }
-  }, [usuario?.email])
+  }, [usuario?.id])
 
-  // ESTO SE HABÍA BORRADO: Es lo que da la orden de buscar los datos
   useEffect(() => {
-    if (usuario?.email) {
+    if (usuario?.id) {
       cargarDatosPerfil()
+    } else if (!cargandoAuth) {
+      setCargando(false)
     }
-  }, [cargarDatosPerfil, usuario])
+  }, [cargarDatosPerfil, usuario?.id, cargandoAuth])
 
   // Si está cargando el login o los datos del perfil, mostramos el mensaje
   if (cargandoAuth || cargando) return <div style={{ padding: '3rem', textAlign: 'center', color: '#666' }}>Buscando tu expediente en Secretaría...</div>
@@ -129,24 +135,39 @@ export default function MiPerfilPage() {
             <CreditCard size={18} color="#CDA434" />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-            {perfil.resumen.estaAlDia ? (
+            {perfil.resumen.exencionVigente ? (
+              <CheckCircle color="#854F0B" size={28} />
+            ) : perfil.resumen.estaAlDia ? (
               <CheckCircle color="#3B6D11" size={28} />
             ) : (
               <AlertCircle color="#A32D2D" size={28} />
             )}
-            <span style={{ fontSize: '20px', fontWeight: '600', color: perfil.resumen.estaAlDia ? '#27500A' : '#A32D2D' }}>
-              {perfil.resumen.estaAlDia ? 'A Plomo' : 'Deuda Pendiente'}
-            </span>
+            <div>
+              <span style={{ fontSize: '20px', fontWeight: '600', color: perfil.resumen.exencionVigente ? '#854F0B' : perfil.resumen.estaAlDia ? '#27500A' : '#A32D2D', display: 'block' }}>
+                {perfil.resumen.exencionVigente ? 'Exento de Cápita' : perfil.resumen.estaAlDia ? 'A Plomo' : 'Deuda Pendiente'}
+              </span>
+              {!perfil.resumen.exencionVigente && (
+                <span style={{ fontSize: '13px', fontWeight: '600', color: Number(perfil.saldo) >= 0 ? '#3B6D11' : '#A32D2D' }}>
+                  Saldo: {new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Number(perfil.saldo) || 0)}
+                </span>
+              )}
+            </div>
           </div>
-          <div style={{ backgroundColor: '#fafaf8', padding: '10px 12px', borderRadius: '8px', border: '1px solid #f0efe9', marginBottom: perfil.resumen.estaAlDia ? '0' : '12px' }}>
-             <p style={{ fontSize: '13px', color: '#666', margin: 0, display: 'flex', justifyContent: 'space-between' }}>
-               <span>Último mes abonado:</span>
-               <strong style={{ color: '#1a1a2e' }}>{perfil.resumen.ultimoMesPago}</strong>
-             </p>
+          <div style={{ backgroundColor: '#fafaf8', padding: '10px 12px', borderRadius: '8px', border: '1px solid #f0efe9', marginBottom: perfil.resumen.estaAlDia ? '0' : '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <p style={{ fontSize: '13px', color: '#666', margin: 0, display: 'flex', justifyContent: 'space-between' }}>
+              <span>Último mes abonado:</span>
+              <strong style={{ color: '#1a1a2e' }}>{perfil.resumen.ultimoMesPago}</strong>
+            </p>
+            {perfil.resumen.exencionVigente && perfil.exento_hasta && (
+              <p style={{ fontSize: '12px', color: '#854F0B', margin: 0, display: 'flex', justifyContent: 'space-between' }}>
+                <span>Exención vigente hasta:</span>
+                <strong>{new Date(perfil.exento_hasta + 'T00:00:00').toLocaleDateString('es-AR')}</strong>
+              </p>
+            )}
           </div>
           {!perfil.resumen.estaAlDia && (
             <p style={{ fontSize: '11px', color: '#888', margin: 'auto 0 0', textAlign: 'center', fontStyle: 'italic' }}>
-              Para regularizar tu situación, comunicate con el H.·. Tesorero.
+              Para regularizar tu situación, comunicate con el H.·. Tesorero y recordá enviar el comprobante.
             </p>
           )}
         </div>
@@ -259,35 +280,35 @@ export default function MiPerfilPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem' }}>
           {/* Biblioteca de Aprendiz (Visible para todos) */}
           {perfil.grado >= 1 && (
-            <a href="#" target="_blank" rel="noreferrer" style={estiloBotonBiblioteca}>
+            <div style={{ ...estiloBotonBiblioteca, opacity: 0.75, cursor: 'default' }} aria-disabled="true">
               <div style={estiloIconoBiblio}><BookOpen size={20} /></div>
-              <div style={{ textAlign: 'left' }}>
+              <div style={{ textAlign: 'left', flex: 1 }}>
                 <p style={estiloTituloBiblio}>Primer Grado</p>
-                <p style={estiloSubBiblio}>Cámara de Aprendiz</p>
+                <p style={estiloSubBiblio}>Cámara de Aprendiz · Próximamente</p>
               </div>
-            </a>
+            </div>
           )}
 
           {/* Biblioteca de Compañero (Visible solo para Grado 2 y 3) */}
           {perfil.grado >= 2 && (
-            <a href="#" target="_blank" rel="noreferrer" style={estiloBotonBiblioteca}>
+            <div style={{ ...estiloBotonBiblioteca, opacity: 0.75, cursor: 'default' }} aria-disabled="true">
               <div style={estiloIconoBiblio}><BookOpen size={20} /></div>
-              <div style={{ textAlign: 'left' }}>
+              <div style={{ textAlign: 'left', flex: 1 }}>
                 <p style={estiloTituloBiblio}>Segundo Grado</p>
-                <p style={estiloSubBiblio}>Cámara de Compañero</p>
+                <p style={estiloSubBiblio}>Cámara de Compañero · Próximamente</p>
               </div>
-            </a>
+            </div>
           )}
 
           {/* Biblioteca de Maestro (Visible solo para Grado 3) */}
           {perfil.grado >= 3 && (
-            <a href="#" target="_blank" rel="noreferrer" style={estiloBotonBiblioteca}>
+            <div style={{ ...estiloBotonBiblioteca, opacity: 0.75, cursor: 'default' }} aria-disabled="true">
               <div style={estiloIconoBiblio}><BookOpen size={20} /></div>
-              <div style={{ textAlign: 'left' }}>
+              <div style={{ textAlign: 'left', flex: 1 }}>
                 <p style={estiloTituloBiblio}>Tercer Grado</p>
-                <p style={estiloSubBiblio}>Cámara de Maestro</p>
+                <p style={estiloSubBiblio}>Cámara de Maestro · Próximamente</p>
               </div>
-            </a>
+            </div>
           )}
         </div>
       </div>

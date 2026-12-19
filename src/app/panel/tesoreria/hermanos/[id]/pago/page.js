@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 import { Plus, Trash2, ArrowLeft, CheckCircle2, AlertCircle, Calculator } from 'lucide-react'
 
 const CONCEPTOS_PREDEFINIDOS = [
@@ -20,6 +21,7 @@ export default function NuevoPagoPage() {
   const params = useParams()
   const id = Array.isArray(params?.id) ? params.id[0] : params?.id
   const router = useRouter()
+  const { usuario } = useAuth()
 
   const [hermano, setHermano] = useState(null)
   const [cuotaVigente, setCuotaVigente] = useState(0)
@@ -37,11 +39,17 @@ export default function NuevoPagoPage() {
   // Opción para registrar cargos simultáneos por ítems no devengados
   const [autoAsentarCargos, setAutoAsentarCargos] = useState(true)
 
+  const nombreUsuario = usuario?.nombre
+    ? `${usuario.nombre} ${usuario.apellido || ''}`.trim()
+    : 'Tesorero'
+
   const [form, setForm] = useState({
     fecha: new Date().toISOString().split('T')[0],
     notas: '',
-    registrado_por: 'Tesorero',
+    registrado_por: null,
   })
+
+  const registradoPorValor = form.registrado_por ?? nombreUsuario
 
   useEffect(() => {
     async function cargarDatos() {
@@ -121,7 +129,7 @@ export default function NuevoPagoPage() {
       return
     }
 
-    if (!form.registrado_por.trim()) {
+    if (!registradoPorValor.trim()) {
       setError('Indicá quién está registrando el pago.')
       setCargando(false)
       return
@@ -145,7 +153,7 @@ export default function NuevoPagoPage() {
       monto: totalMonto,
       fecha: form.fecha,
       notas: notasCompletas,
-      registrado_por: form.registrado_por.trim(),
+      registrado_por: registradoPorValor.trim(),
     })
 
     if (errPago) {
@@ -169,7 +177,7 @@ export default function NuevoPagoPage() {
               monto: parseFloat(extra.monto),
               fecha: form.fecha,
               notas: `Asentado simultáneamente con el pago. ${extra.detalle || ''}`.trim(),
-              registrado_por: form.registrado_por.trim()
+              registrado_por: registradoPorValor.trim()
             })
           })
         } catch (errCargo) {
@@ -399,7 +407,7 @@ export default function NuevoPagoPage() {
               <label style={estiloLabel}>Registrado por *</label>
               <input 
                 name="registrado_por" 
-                value={form.registrado_por} 
+                value={registradoPorValor} 
                 onChange={(e) => setForm(f => ({ ...f, registrado_por: e.target.value }))} 
                 placeholder="Nombre del tesorero" 
                 style={estiloInput} 

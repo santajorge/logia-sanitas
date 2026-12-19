@@ -13,7 +13,7 @@ export default function LibroAsistenciasPage() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
 
   const [nuevaTenida, setNuevaTenida] = useState({
-    fecha: new Date().toISOString().split('T'),
+    fecha: new Date().toISOString().split('T')[0],
     tipo: 'ordinaria',
     grado: 1,
     acta_nro: ''

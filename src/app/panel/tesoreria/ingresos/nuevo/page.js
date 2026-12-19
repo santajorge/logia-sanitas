@@ -3,22 +3,31 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 import Link from 'next/link'
 
 const CATEGORIAS = ['Intereses', 'Donación', 'Otros']
 
 export default function NuevoIngresoPage() {
   const router = useRouter()
+  const { usuario } = useAuth()
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState(null)
+
+  const nombreUsuario = usuario?.nombre
+    ? `${usuario.nombre} ${usuario.apellido || ''}`.trim()
+    : ''
 
   const [form, setForm] = useState({
     categoria: 'Intereses',
     monto: '',
     fecha: new Date().toISOString().split('T')[0],
     descripcion: '',
-    registrado_por: '',
+    comprobante_url: '',
+    registrado_por: null,
   })
+
+  const registradoPorValor = form.registrado_por ?? nombreUsuario
 
   function handleChange(e) {
     const { name, value } = e.target
@@ -40,7 +49,7 @@ export default function NuevoIngresoPage() {
       setCargando(false)
       return
     }
-    if (!form.registrado_por.trim()) {
+    if (!registradoPorValor.trim()) {
       setError('Indicá quién está registrando este ingreso.')
       setCargando(false)
       return
@@ -51,7 +60,8 @@ export default function NuevoIngresoPage() {
       monto: parseFloat(form.monto),
       fecha: form.fecha,
       descripcion: form.descripcion.trim(),
-      registrado_por: form.registrado_por.trim(),
+      comprobante_url: form.comprobante_url.trim() || null,
+      registrado_por: registradoPorValor.trim(),
     })
 
     if (err) {
@@ -61,7 +71,7 @@ export default function NuevoIngresoPage() {
       return
     }
 
-    router.push('panel/tesoreria/ingresos')
+    router.push('/panel/tesoreria/ingresos')
     router.refresh()
   }
 
@@ -164,12 +174,25 @@ export default function NuevoIngresoPage() {
             </div>
           </div>
 
+          {/* Comprobante URL opcional */}
+          <div style={{ marginBottom: '12px' }}>
+            <label style={estiloLabel}>Enlace de comprobante (opcional)</label>
+            <input
+              name="comprobante_url"
+              type="url"
+              value={form.comprobante_url}
+              onChange={handleChange}
+              placeholder="https://drive.google.com/..."
+              style={estiloInput}
+            />
+          </div>
+
           {/* Registrado por */}
           <div>
             <label style={estiloLabel}>Registrado por *</label>
             <input
               name="registrado_por"
-              value={form.registrado_por}
+              value={registradoPorValor}
               onChange={handleChange}
               placeholder="Nombre del tesorero"
               style={estiloInput}
@@ -195,7 +218,7 @@ export default function NuevoIngresoPage() {
           >
             {cargando ? 'Guardando...' : 'Guardar ingreso'}
           </button>
-          <Link href="/panel/tesoreria/egresos" style={{ fontSize: '13px', padding: '8px 20px', borderRadius: '8px', border: '0.5px solid #c8c5b8', backgroundColor: 'transparent', color: '#1a1a2e', textDecoration: 'none', display: 'inline-block' }}>
+          <Link href="/panel/tesoreria/ingresos" style={{ fontSize: '13px', padding: '8px 20px', borderRadius: '8px', border: '0.5px solid #c8c5b8', backgroundColor: 'transparent', color: '#1a1a2e', textDecoration: 'none', display: 'inline-block' }}>
             Cancelar
           </Link>
         </div>
