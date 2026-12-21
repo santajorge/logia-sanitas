@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireRole } from '@/lib/supabase-server'
+import { habilitarAccesoHermano } from '@/lib/auth-admin-helpers'
 
 export async function POST(request) {
   const auth = await requireRole(['Secretario', 'Venerable Maestro'])
@@ -8,7 +9,12 @@ export async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}))
-    const { candidato_id, fecha_iniciacion, tipo_cuota_id } = body
+    const {
+      candidato_id,
+      fecha_iniciacion,
+      tipo_cuota_id,
+      enviar_acceso = true,
+    } = body
 
     if (!candidato_id) {
       return NextResponse.json(
@@ -50,7 +56,7 @@ export async function POST(request) {
     if (candidato.hermano_id) {
       const { data } = await supabaseAdmin
         .from('hermanos')
-        .select('id, nombre, apellido, fecha_iniciacion')
+        .select('id, nombre, apellido, email, user_id, fecha_iniciacion')
         .eq('id', candidato.hermano_id)
         .single()
       hermanoExistente = data
@@ -59,7 +65,7 @@ export async function POST(request) {
     if (!hermanoExistente && candidato.email && candidato.email.trim()) {
       const { data } = await supabaseAdmin
         .from('hermanos')
-        .select('id, nombre, apellido, fecha_iniciacion')
+        .select('id, nombre, apellido, email, user_id, fecha_iniciacion')
         .ilike('email', candidato.email.trim())
         .limit(1)
       if (data && data.length > 0) {
@@ -68,6 +74,7 @@ export async function POST(request) {
     }
 
     let hermanoId = hermanoExistente?.id || null
+    let hermanoFinal = hermanoExistente
     let creado = false
 
     // 3. Si no existía en hermanos, lo creamos automáticamente en Grado 1 (Aprendiz)
@@ -99,7 +106,7 @@ export async function POST(request) {
           saldo: 0,
           fecha_iniciacion: fechaFinal,
         })
-        .select('id')
+        .select('id, nombre, apellido, email, user_id')
         .single()
 
       if (errInsert || !nuevoHermano) {
@@ -107,6 +114,7 @@ export async function POST(request) {
       }
 
       hermanoId = nuevoHermano.id
+      hermanoFinal = nuevoHermano
       creado = true
     } else if (!hermanoExistente.fecha_iniciacion) {
       await supabaseAdmin
@@ -139,13 +147,45 @@ export async function POST(request) {
       usuario: responsable,
     })
 
+    // 6. Provisionar acceso automático al Área Reservada si tiene email y aún no tiene cuenta
+    let accesoEnviado = false
+    let notaAcceso = ''
+    if (enviar_acceso && hermanoFinal?.email && !hermanoFinal.user_id) {
+      try {
+        const origin = new URL(request.url).origin
+        const baseUrl =
+          process.env.NEXT_PUBLIC_SITE_URL ||
+          (origin && !origin.includes('localhost') ? origin : 'https://logiasanitas763.com.ar')
+
+        const resAcceso = await habilitarAccesoHermano({
+          admin: supabaseAdmin,
+          hermano: hermanoFinal,
+          baseUrl,
+          esReenvio: false,
+          responsable,
+        })
+        accesoEnviado = Boolean(resAcceso.emailEnviado)
+        notaAcceso = accesoEnviado
+          ? ` Se creó su cuenta y se envió el enlace de acceso al Área Reservada a ${resAcceso.email}.`
+          : ' Se creó su cuenta de acceso al Área Reservada.'
+      } catch (errAcceso) {
+        console.error('Advertencia al provisionar acceso tras iniciación:', errAcceso)
+        notaAcceso = ` Nota: no se pudo enviar el acceso automáticamente (${errAcceso.message}). Podés reenviarlo desde su ficha.`
+      }
+    } else if (enviar_acceso && !hermanoFinal?.email) {
+      notaAcceso = ' No tenía email cargado; cuando lo agregues en su ficha podrás enviarle el acceso al Área Reservada.'
+    }
+
     return NextResponse.json({
       ok: true,
       hermano_id: hermanoId,
       creado,
-      mensaje: creado
-        ? `¡Iniciación confirmada! ${candidato.nombre} ${candidato.apellido} pasó al Cuadro Lógico (Grado 1) y su expediente quedó archivado en el Historial de Iniciados.`
-        : `¡Iniciación confirmada! Se vinculó el expediente de ${candidato.nombre} ${candidato.apellido} con su ficha existente en el Cuadro Lógico.`,
+      accesoEnviado,
+      mensaje:
+        (creado
+          ? `¡Iniciación confirmada! ${candidato.nombre} ${candidato.apellido} pasó al Cuadro Lógico (Grado 1) y su expediente quedó archivado en el Historial de Iniciados.`
+          : `¡Iniciación confirmada! Se vinculó el expediente de ${candidato.nombre} ${candidato.apellido} con su ficha existente en el Cuadro Lógico.`) +
+        notaAcceso,
     })
   } catch (error) {
     console.error('Error al confirmar iniciación:', error)

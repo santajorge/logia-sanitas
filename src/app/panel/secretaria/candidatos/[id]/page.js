@@ -140,8 +140,11 @@ export default function LegajoCandidato() {
   }
 
   const handleConfirmarIniciacion = async () => {
+    const avisoEmail = candidato.email
+      ? ` Además se le creará su cuenta en el Área Reservada y se enviará el enlace de bienvenida a ${candidato.email}.`
+      : ''
     const confirmar = window.confirm(
-      `¿Confirmás la iniciación de ${candidato.nombre} ${candidato.apellido}? Pasará al Cuadro Lógico (Grado 1) y su expediente quedará archivado en el Historial de Iniciados.`
+      `¿Confirmás la iniciación de ${candidato.nombre} ${candidato.apellido}? Pasará al Cuadro Lógico (Grado 1) y su expediente quedará archivado en el Historial de Iniciados.${avisoEmail}`
     )
     if (!confirmar) return
 
@@ -153,7 +156,8 @@ export default function LegajoCandidato() {
         body: JSON.stringify({
           candidato_id: id,
           fecha_iniciacion: candidato.fecha_iniciacion || new Date().toISOString().split('T')[0],
-          tipo_cuota_id: tipoCuotaSeleccionado || null
+          tipo_cuota_id: tipoCuotaSeleccionado || null,
+          enviar_acceso: true,
         })
       })
       const data = await res.json()

@@ -10,6 +10,7 @@ export default function NuevoHermanoPage() {
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState(null)
   const [tiposCuota, setTiposCuota] = useState([])
+  const [esSecretarioOVM, setEsSecretarioOVM] = useState(false)
 
   // Datos del formulario
   const [form, setForm] = useState({
@@ -24,11 +25,28 @@ export default function NuevoHermanoPage() {
     exento_hasta: '',
     exento_motivo: '',
     saldo: '0',
+    enviar_acceso: true,
   })
 
-  // Al cargar la página, traemos los tipos de cuota disponibles
+  // Al cargar la página, traemos los tipos de cuota disponibles y el rol del usuario
   useEffect(() => {
-    async function cargarTiposCuota() {
+    async function cargarInicial() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      if (user) {
+        const { data: perfil } = await supabase
+          .from('hermanos')
+          .select('rol_oficial')
+          .eq('user_id', user.id)
+          .single()
+        const r = perfil?.rol_oficial?.trim().toLowerCase() || ''
+        if (r === 'secretario' || r === 'venerable maestro') {
+          setEsSecretarioOVM(true)
+        }
+      }
+
       const { data } = await supabase
         .from('tipos_cuota')
         .select('id, nombre')
@@ -42,7 +60,7 @@ export default function NuevoHermanoPage() {
         }
       }
     }
-    cargarTiposCuota()
+    cargarInicial()
   }, [])
 
   // Actualiza el campo correspondiente cuando el usuario escribe
@@ -119,6 +137,31 @@ export default function NuevoHermanoPage() {
             fecha_iniciacion: cand.fecha_iniciacion || new Date().toISOString().split('T')[0],
           })
           .eq('id', cand.id)
+      }
+    }
+
+    // Si es Secretario o VM y marcó enviar acceso, creamos su cuenta Auth y enviamos correo vía Resend
+    if (esSecretarioOVM && form.enviar_acceso && datos.activo && datos.email && nuevoHermano?.id) {
+      try {
+        const resAcceso = await fetch('/api/secretaria/acceso-hermano', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hermano_id: nuevoHermano.id,
+            accion: 'habilitar',
+          }),
+        })
+        const dataAcceso = await resAcceso.json()
+        if (!resAcceso.ok || !dataAcceso.ok) {
+          alert(
+            `El hermano fue dado de alta en el Cuadro Lógico, pero no se pudo enviar su acceso automáticamente: ${dataAcceso.error || 'Error desconocido'}. Podés reintentarlo desde su ficha.`
+          )
+        }
+      } catch (errAcceso) {
+        console.error('Error al enviar acceso automático:', errAcceso)
+        alert(
+          'El hermano fue dado de alta en el Cuadro Lógico, pero hubo un error de conexión al enviar su correo de acceso. Podés enviarlo desde su ficha.'
+        )
       }
     }
 
@@ -239,6 +282,32 @@ export default function NuevoHermanoPage() {
               Hermano activo en el taller
             </label>
           </div>
+
+          {esSecretarioOVM && (
+            <div style={{ marginTop: '1rem', padding: '12px', backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  name="enviar_acceso"
+                  id="enviar_acceso"
+                  checked={form.enviar_acceso && form.activo && Boolean(form.email.trim())}
+                  disabled={!form.activo || !form.email.trim()}
+                  onChange={handleChange}
+                  style={{ width: '16px', height: '16px', marginTop: '2px' }}
+                />
+                <label htmlFor="enviar_acceso" style={{ fontSize: '13px', color: '#1a1a2e', lineHeight: '1.4' }}>
+                  <strong>Crear cuenta en el Área Reservada y enviar acceso por correo</strong>
+                  <span style={{ display: 'block', fontSize: '11px', color: '#666', marginTop: '2px' }}>
+                    {!form.activo
+                      ? 'Solo disponible para hermanos activos en el Cuadro Lógico.'
+                      : !form.email.trim()
+                        ? 'Cargá un correo electrónico arriba para habilitar el envío automático del enlace de bienvenida.'
+                        : `Se enviará a ${form.email.trim()} un enlace seguro para que el hermano elija su propia contraseña.`}
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
 
         </Seccion>
 

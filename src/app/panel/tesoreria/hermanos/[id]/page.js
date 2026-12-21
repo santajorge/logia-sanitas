@@ -16,7 +16,11 @@ import {
   Trash2,
   RotateCcw,
   BookOpen,
-  X
+  X,
+  KeyRound,
+  Send,
+  Lock,
+  Unlock
 } from 'lucide-react'
 
 const CONCEPTOS_CARGO = [
@@ -130,6 +134,10 @@ export default function SuperDetalleHermano() {
   const [motivoAnulacion, setMotivoAnulacion] = useState('')
   const [anulandoMovimiento, setAnulandoMovimiento] = useState(false)
 
+  // Gestión de Acceso al Área Reservada (Supabase Auth + Resend)
+  const [estadoAcceso, setEstadoAcceso] = useState(null)
+  const [procesandoAcceso, setProcesandoAcceso] = useState(false)
+
   // Modal de Cargo / Débito Extraordinario
   const [mostrarModalCargo, setMostrarModalCargo] = useState(false)
   const [guardandoCargo, setGuardandoCargo] = useState(false)
@@ -154,11 +162,24 @@ export default function SuperDetalleHermano() {
     }
   }, [])
 
+  const cargarEstadoAcceso = useCallback(async (hermanoId) => {
+    try {
+      const res = await fetch(`/api/secretaria/acceso-hermano?hermano_id=${hermanoId}`)
+      const data = await res.json()
+      if (res.ok && data.ok) {
+        setEstadoAcceso(data)
+      }
+    } catch (e) {
+      console.error('Error al consultar estado de acceso:', e)
+    }
+  }, [])
+
   useEffect(() => {
     async function cargarFicha() {
       if (!id) return
 
       const { data: { session } } = await supabase.auth.getSession()
+      let rolPerfil = ''
       if (session?.user) {
         const { data: userProfile } = await supabase
           .from('hermanos')
@@ -166,6 +187,7 @@ export default function SuperDetalleHermano() {
           .eq('user_id', session.user.id)
           .single()
         setUsuarioActual(userProfile)
+        rolPerfil = userProfile?.rol_oficial?.trim().toLowerCase() || ''
         if (userProfile?.nombre) {
           setFormCargo(fc => ({ ...fc, registrado_por: `${userProfile.nombre} ${userProfile.apellido || ''}`.trim() }))
         }
@@ -244,12 +266,15 @@ export default function SuperDetalleHermano() {
       }
 
       await cargarMovimientos(id)
+      if (rolPerfil === 'secretario' || rolPerfil === 'venerable maestro') {
+        await cargarEstadoAcceso(id)
+      }
       
       setCargando(false)
     }
 
     cargarFicha()
-  }, [id, cargarMovimientos])
+  }, [id, cargarMovimientos, cargarEstadoAcceso])
 
   const handleGuardarContacto = async () => {
     setGuardandoContacto(true)
@@ -374,6 +399,30 @@ export default function SuperDetalleHermano() {
 
       if (errorLibro) throw errorLibro
 
+      let notaAcceso = ''
+      if (!soloRegistroHistorico && hermano.user_id) {
+        try {
+          const resRev = await fetch('/api/secretaria/acceso-hermano', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              hermano_id: id,
+              accion: 'revocar',
+              motivo: opcion.label
+            })
+          })
+          const dataRev = await resRev.json()
+          if (resRev.ok && dataRev.ok) {
+            notaAcceso = ' Su acceso al Área Reservada fue revocado automáticamente.'
+          } else {
+            notaAcceso = ` Advertencia: no se pudo revocar su cuenta en Auth (${dataRev.error || 'error'}).`
+          }
+        } catch (errRev) {
+          console.error('Error al revocar acceso en baja:', errRev)
+          notaAcceso = ' Advertencia: no se pudo revocar su cuenta en Auth automáticamente.'
+        }
+      }
+
       setHermano(prev => ({
         ...prev,
         activo: false,
@@ -387,7 +436,7 @@ export default function SuperDetalleHermano() {
       if (soloRegistroHistorico) {
         alert('Resolución asentada correctamente en el Registro Histórico.')
       } else {
-        alert('Baja procesada y asentada en el Registro Histórico correctamente.')
+        alert(`Baja procesada y asentada en el Registro Histórico correctamente.${notaAcceso}`)
         router.push('/panel/tesoreria/hermanos')
         router.refresh()
       }
@@ -424,6 +473,24 @@ export default function SuperDetalleHermano() {
 
       if (error) throw error
 
+      let notaAcceso = ''
+      if (hermano.user_id) {
+        try {
+          const resReh = await fetch('/api/secretaria/acceso-hermano', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hermano_id: id, accion: 'rehabilitar' })
+          })
+          const dataReh = await resReh.json()
+          if (resReh.ok && dataReh.ok) {
+            notaAcceso = ' Su acceso al Área Reservada fue rehabilitado automáticamente.'
+          }
+        } catch (errReh) {
+          console.error('Error al rehabilitar acceso:', errReh)
+        }
+        await cargarEstadoAcceso(id)
+      }
+
       setHermano(prev => ({
         ...prev,
         activo: true,
@@ -431,13 +498,48 @@ export default function SuperDetalleHermano() {
         estado_desde: null,
         estado_motivo: null
       }))
-      alert('Hermano reincorporado al Cuadro Lógico activo.')
+      alert(`Hermano reincorporado al Cuadro Lógico activo.${notaAcceso}`)
       router.refresh()
     } catch (error) {
       console.error('Error al reactivar hermano:', error)
       alert('No se pudo reactivar al hermano.')
     } finally {
       setReactivando(false)
+    }
+  }
+
+  // Gestión manual de cuenta en el Área Reservada (Crear, Reenviar, Revocar, Rehabilitar)
+  const handleAccionAcceso = async (accion) => {
+    const confirmaciones = {
+      habilitar: `¿Crear cuenta en el Área Reservada para ${hermano.nombre} ${hermano.apellido} y enviarle el enlace de acceso a ${hermano.email}?`,
+      reenviar: `¿Enviar un nuevo enlace para configurar contraseña a ${hermano.email}?`,
+      revocar: `¿Revocar inmediatamente el acceso de ${hermano.nombre} ${hermano.apellido} al Área Reservada? No podrá volver a iniciar sesión hasta que lo rehabilites.`,
+      rehabilitar: `¿Rehabilitar el acceso de ${hermano.nombre} ${hermano.apellido} al Área Reservada?`
+    }
+    if (!window.confirm(confirmaciones[accion] || '¿Confirmás esta acción?')) return
+
+    setProcesandoAcceso(true)
+    try {
+      const res = await fetch('/api/secretaria/acceso-hermano', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hermano_id: id, accion })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        alert(`No se pudo completar la operación: ${data.error || 'Error desconocido'}`)
+        return
+      }
+      if (data.userId) {
+        setHermano((prev) => ({ ...prev, user_id: data.userId }))
+      }
+      await cargarEstadoAcceso(id)
+      alert(data.mensaje || 'Operación completada correctamente.')
+    } catch (err) {
+      console.error('Error al gestionar acceso:', err)
+      alert('Error de conexión al gestionar el acceso.')
+    } finally {
+      setProcesandoAcceso(false)
     }
   }
 
@@ -768,7 +870,7 @@ export default function SuperDetalleHermano() {
               {soloRegistroHistorico ? (
                 <>Estás por dejar constancia de la situación de <strong>{hermano.nombre} {hermano.apellido}</strong> en el <strong>Registro Histórico</strong>.</>
               ) : (
-                <>Estás por cambiar el estado de <strong>{hermano.nombre} {hermano.apellido}</strong> a inactivo (no se le volverán a devengar cápitas) y asentar la resolución en el <strong>Registro Histórico</strong>.</>
+                <>Estás por cambiar el estado de <strong>{hermano.nombre} {hermano.apellido}</strong> a inactivo (no se le volverán a devengar cápitas, se revocará automáticamente su acceso al Área Reservada) y asentar la resolución en el <strong>Registro Histórico</strong>.</>
               )}
             </p>
 
@@ -1041,6 +1143,203 @@ export default function SuperDetalleHermano() {
         </div>
 
       </div>
+
+      {/* TARJETA DE ACCESO AL ÁREA RESERVADA (Solo Secretario y VM) */}
+      {esSecretarioOVM && (
+        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e8e6e0', borderRadius: '12px', padding: '1.5rem', marginBottom: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '1rem', borderBottom: '1px solid #f0efe9', paddingBottom: '8px' }}>
+            <h3 style={{ fontSize: '12px', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <KeyRound size={15} color="#CDA434" /> Acceso al Área Reservada
+            </h3>
+            {estadoAcceso ? (
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '600',
+                padding: '3px 10px',
+                borderRadius: '12px',
+                backgroundColor: !estadoAcceso.tieneCuenta
+                  ? '#FAEEDA'
+                  : estadoAcceso.bloqueado
+                    ? '#FCEBEB'
+                    : '#EAF3DE',
+                color: !estadoAcceso.tieneCuenta
+                  ? '#854F0B'
+                  : estadoAcceso.bloqueado
+                    ? '#791F1F'
+                    : '#27500A'
+              }}>
+                {!estadoAcceso.tieneCuenta
+                  ? 'Sin cuenta creada'
+                  : estadoAcceso.bloqueado
+                    ? 'Acceso revocado / bloqueado'
+                    : 'Acceso activo'}
+              </span>
+            ) : (
+              <span style={{ fontSize: '11px', color: '#999' }}>Consultando...</span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ fontSize: '13px', color: '#444', flex: '1 1 280px' }}>
+              {!estadoAcceso ? (
+                <p style={{ margin: 0, color: '#888' }}>Verificando estado de la cuenta en el sistema...</p>
+              ) : !estadoAcceso.tieneCuenta ? (
+                <p style={{ margin: 0, lineHeight: '1.5' }}>
+                  {!hermano.activo || hermano.estado !== 'activo'
+                    ? 'El hermano no integra el Cuadro Lógico activo y no posee cuenta en el Área Reservada.'
+                    : hermano.email
+                      ? <>Aún no tiene cuenta creada. Al habilitarla se enviará a <strong>{hermano.email}</strong> un correo con enlace seguro para que elija su propia contraseña.</>
+                      : <>Cargá primero un <strong>correo electrónico</strong> en <em>Datos de Contacto</em> para poder crear su cuenta y enviarle el acceso.</>}
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <p style={{ margin: 0 }}>
+                    Usuario de ingreso: <strong style={{ color: '#1a1a2e' }}>{estadoAcceso.emailAuth || hermano.email || '—'}</strong>
+                  </p>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#777' }}>
+                    {estadoAcceso.ultimoIngreso
+                      ? `Último ingreso registrado: ${new Date(estadoAcceso.ultimoIngreso).toLocaleString('es-AR')}`
+                      : 'Aún no registró su primer inicio de sesión.'}
+                  </p>
+                  {estadoAcceso.emailAuth && hermano.email && estadoAcceso.emailAuth.toLowerCase() !== hermano.email.toLowerCase() && (
+                    <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#854F0B' }}>
+                      El correo de contacto ({hermano.email}) difiere del usuario Auth. Usá «Reenviar enlace» para sincronizarlo.
+                    </p>
+                  )}
+                  {(!hermano.activo || hermano.estado !== 'activo') && (
+                    <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#791F1F' }}>
+                      El hermano está fuera del Cuadro Lógico activo.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {estadoAcceso && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {!estadoAcceso.tieneCuenta && hermano.activo && hermano.estado === 'activo' && (
+                  <button
+                    type="button"
+                    disabled={procesandoAcceso || !hermano.email}
+                    onClick={() => handleAccionAcceso('habilitar')}
+                    style={{
+                      backgroundColor: hermano.email ? '#1a1a2e' : '#d5d2c8',
+                      color: hermano.email ? '#CDA434' : '#777',
+                      border: 'none',
+                      padding: '9px 15px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      cursor: procesandoAcceso || !hermano.email ? 'not-allowed' : 'pointer',
+                      opacity: procesandoAcceso ? 0.7 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <Send size={14} /> {procesandoAcceso ? 'Enviando...' : 'Crear cuenta y enviar acceso'}
+                  </button>
+                )}
+
+                {estadoAcceso.tieneCuenta && !estadoAcceso.bloqueado && hermano.activo && hermano.estado === 'activo' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={procesandoAcceso || !hermano.email}
+                      onClick={() => handleAccionAcceso('reenviar')}
+                      style={{
+                        backgroundColor: '#ffffff',
+                        color: '#1a1a2e',
+                        border: '1px solid #c8c5b8',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        cursor: procesandoAcceso || !hermano.email ? 'not-allowed' : 'pointer',
+                        opacity: procesandoAcceso ? 0.7 : 1,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <Send size={14} /> {procesandoAcceso ? 'Enviando...' : 'Reenviar enlace'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={procesandoAcceso}
+                      onClick={() => handleAccionAcceso('revocar')}
+                      style={{
+                        backgroundColor: '#FCEBEB',
+                        color: '#791F1F',
+                        border: '1px solid #F8D7D7',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        cursor: procesandoAcceso ? 'not-allowed' : 'pointer',
+                        opacity: procesandoAcceso ? 0.7 : 1,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <Lock size={14} /> Revocar acceso
+                    </button>
+                  </>
+                )}
+
+                {estadoAcceso.tieneCuenta && estadoAcceso.bloqueado && hermano.activo && hermano.estado === 'activo' && (
+                  <button
+                    type="button"
+                    disabled={procesandoAcceso}
+                    onClick={() => handleAccionAcceso('rehabilitar')}
+                    style={{
+                      backgroundColor: '#EAF3DE',
+                      color: '#27500A',
+                      border: '1px solid #C8E3A8',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      cursor: procesandoAcceso ? 'not-allowed' : 'pointer',
+                      opacity: procesandoAcceso ? 0.7 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <Unlock size={14} /> {procesandoAcceso ? 'Procesando...' : 'Rehabilitar acceso'}
+                  </button>
+                )}
+
+                {estadoAcceso.tieneCuenta && !estadoAcceso.bloqueado && (!hermano.activo || hermano.estado !== 'activo') && (
+                  <button
+                    type="button"
+                    disabled={procesandoAcceso}
+                    onClick={() => handleAccionAcceso('revocar')}
+                    style={{
+                      backgroundColor: '#A32D2D',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      cursor: procesandoAcceso ? 'not-allowed' : 'pointer',
+                      opacity: procesandoAcceso ? 0.7 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <Lock size={14} /> Bloquear cuenta en Auth
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* TARJETA DE DATOS ADMINISTRATIVOS, CUOTA Y EXENCIÓN */}
       {(esSecretarioOVM || esTesorero) && (

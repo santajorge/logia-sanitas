@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
-import { UserPlus, Eye, Mail, CreditCard, Shield, Activity, Search, Download } from 'lucide-react'
+import { UserPlus, Eye, Mail, CreditCard, Shield, Activity, Search, Download, KeyRound } from 'lucide-react'
 
 export default function HermanosPage() {
   const [hermanos, setHermanos] = useState([])
@@ -34,7 +34,7 @@ export default function HermanosPage() {
         .from('hermanos')
         .select(`
           id, nombre, apellido, grado, rol_oficial, saldo, activo, estado, exento,
-          email, telefono, tipos_cuota (nombre)
+          email, telefono, user_id, tipos_cuota (nombre)
         `)
         .order('apellido')
 
@@ -50,7 +50,7 @@ export default function HermanosPage() {
   const veFinanzas = rol === 'Tesorero' || rol === 'Venerable Maestro'
   const veContacto = rol === 'Secretario' || rol === 'Venerable Maestro'
 
-  const { activosTotales, inactivosTotales, activosFiltrados, inactivosFiltrados } = useMemo(() => {
+  const { activosTotales, inactivosTotales, activosSinCuenta, activosFiltrados, inactivosFiltrados } = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
 
     const coincide = (h) => {
@@ -75,6 +75,7 @@ export default function HermanosPage() {
     return {
       activosTotales: activosAll.length,
       inactivosTotales: inactivosAll.length,
+      activosSinCuenta: activosAll.filter((h) => !h.user_id).length,
       activosFiltrados: activosAll.filter(coincide),
       inactivosFiltrados: inactivosAll.filter(coincide),
     }
@@ -83,26 +84,34 @@ export default function HermanosPage() {
   const exportarCSV = () => {
     const escapar = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const columnas = ['Apellido', 'Nombre', 'Grado', 'Cargo', 'Estado']
-    if (veContacto) columnas.push('Email', 'Telefono')
+    if (veContacto) columnas.push('Email', 'Telefono', 'Acceso Area Reservada')
     if (veFinanzas) columnas.push('Cuota', 'Saldo', 'Situacion Financiera')
 
     const filas = [...activosFiltrados, ...inactivosFiltrados].map((h) => {
-      const estadoFin = !h.activo || h.estado !== 'activo'
+      const esActivo = h.activo && h.estado === 'activo'
+      const estadoFin = !esActivo
         ? h.estado
         : h.exento
           ? 'Exento'
           : Number(h.saldo) >= 0
             ? 'A plomo'
             : 'En deuda'
+      const estadoAccesoCsv = !esActivo
+        ? h.user_id
+          ? 'Bloqueado'
+          : 'Sin cuenta'
+        : h.user_id
+          ? 'Con cuenta'
+          : 'Sin cuenta'
 
       const row = [
         h.apellido,
         h.nombre,
         `${h.grado}°`,
         h.rol_oficial || '',
-        h.activo && h.estado === 'activo' ? 'Activo' : h.estado || 'Inactivo',
+        esActivo ? 'Activo' : h.estado || 'Inactivo',
       ]
-      if (veContacto) row.push(h.email || '', h.telefono || '')
+      if (veContacto) row.push(h.email || '', h.telefono || '', estadoAccesoCsv)
       if (veFinanzas) row.push(h.tipos_cuota?.nombre || '', Number(h.saldo) || 0, estadoFin)
       return row.map(escapar).join(',')
     })
@@ -133,6 +142,9 @@ export default function HermanosPage() {
           </h1>
           <p style={{ fontSize: '14px', color: '#888', margin: 0 }}>
             <span style={{ color: '#3B6D11', fontWeight: '500' }}>{activosTotales} activos</span> · <span style={{ color: '#A32D2D' }}>{inactivosTotales} inactivos</span>
+            {veContacto && activosSinCuenta > 0 && (
+              <> · <span style={{ color: '#854F0B', fontWeight: '500' }}>{activosSinCuenta} sin cuenta de acceso</span></>
+            )}
           </p>
         </div>
 
@@ -261,6 +273,11 @@ function TablaHermanos({ hermanos, veFinanzas, veContacto }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Mail size={14} /> Contacto</div>
               </th>
             )}
+            {veContacto && (
+              <th style={estiloTh}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><KeyRound size={14} /> Acceso</div>
+              </th>
+            )}
 
             {veFinanzas && <th style={estiloTh}>Cuota</th>}
             {veFinanzas && (
@@ -293,6 +310,11 @@ function TablaHermanos({ hermanos, veFinanzas, veContacto }) {
                   {h.telefono || <span style={{ color: '#ccc' }}>Sin teléfono</span>}
                 </td>
               )}
+              {veContacto && (
+                <td style={estiloTd}>
+                  <BadgeAcceso hermano={h} />
+                </td>
+              )}
 
               {veFinanzas && <td style={{ ...estiloTd, color: '#666' }}>{h.tipos_cuota?.nombre || '—'}</td>}
               {veFinanzas && (
@@ -314,6 +336,32 @@ function TablaHermanos({ hermanos, veFinanzas, veContacto }) {
         </tbody>
       </table>
     </div>
+  )
+}
+
+function BadgeAcceso({ hermano }) {
+  const esActivo = hermano.activo && hermano.estado === 'activo'
+  if (!esActivo) {
+    return (
+      <span style={{ ...estiloBadge, background: '#F1EFE8', color: '#666', border: '1px solid #e8e6e0' }}>
+        {hermano.user_id ? 'Bloqueado' : 'Sin cuenta'}
+      </span>
+    )
+  }
+  if (hermano.user_id) {
+    return (
+      <span style={{ ...estiloBadge, background: '#EAF3DE', color: '#27500A', border: '1px solid #D4EAB6' }}>
+        Con cuenta
+      </span>
+    )
+  }
+  return (
+    <span
+      title="Abrí la ficha para crearle la cuenta y enviar el acceso por correo"
+      style={{ ...estiloBadge, background: '#FAEEDA', color: '#854F0B', border: '1px solid #F3DDBA' }}
+    >
+      Sin cuenta
+    </span>
   )
 }
 
