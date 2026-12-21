@@ -172,8 +172,10 @@ function LayoutInterno({ children }) {
           {veSecretaria && (
             <div style={estiloGrupo}>
               <p style={estiloTituloGrupo}>SECRETARÍA</p>
+              <Enlace href="/panel/secretaria/solicitudes" texto="Solicitudes Web" onClick={handleLinkClick} />
               <Enlace href="/panel/secretaria/candidatos" texto="Candidatos / Profanos" onClick={handleLinkClick} />
               <Enlace href="/panel/secretaria/tenidas" texto="Tenidas y Asistencia" onClick={handleLinkClick} />
+              <Enlace href="/panel/secretaria/tenidas-blancas" texto="Tenidas Blancas" onClick={handleLinkClick} />
               {(rol === 'Secretario' || esVenerable) && (
                 <Enlace href="/panel/secretaria/registro-historico" texto="Registro Histórico" onClick={handleLinkClick} />
               )}

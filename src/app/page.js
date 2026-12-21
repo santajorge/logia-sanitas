@@ -2,7 +2,12 @@ import Image from 'next/image'
 import NavbarPublico from './components/NavbarPublico'
 import AnimatedSection from './components/AnimatedSection'
 import ContactCards from './components/ContactCards'
-import BotonAdmision from './components/BotonAdmision'
+import FormularioAdmision from './components/FormularioAdmision'
+import TenidasBlancasPublicas from './components/TenidasBlancasPublicas'
+import InstagramFeed from './components/InstagramFeed'
+
+// Revalida cada 5 minutos para reflejar nuevas Tenidas Blancas sin redeployar
+export const revalidate = 300
 
 export const metadata = {
   title: 'Logia Sanitas Sanitatum N°763 — Masonería en Rosario',
@@ -236,8 +241,8 @@ export default function HomePage() {
             ))}
           </div>
 
-          <AnimatedSection delay={300}>
-            <BotonAdmision />
+          <AnimatedSection delay={200}>
+            <FormularioAdmision />
           </AnimatedSection>
         </div>
       </section>
@@ -255,34 +260,26 @@ export default function HomePage() {
               Tenidas blancas
             </h2>
             <p style={{ fontSize: '16px', color: '#c8c5b8', lineHeight: '1.8', marginBottom: '2.5rem', fontFamily: 'var(--font-lora), Georgia, serif' }}>
-              Las tenidas blancas son encuentros abiertos donde masones y público en general comparten reflexión, debate y fraternidad en torno a la salud como bien común. Las próximas fechas se publicarán en nuestra web y en Instagram.
+              Las tenidas blancas son encuentros abiertos donde masones y público en general comparten reflexión, debate y fraternidad en torno a la salud como bien común. Las próximas fechas se publican en esta sección y en nuestro Instagram.
             </p>
-            <div style={{
-              backgroundColor: 'rgba(205, 164, 52, 0.1)',
-              border: '1px solid rgba(205, 164, 52, 0.4)',
-              borderRadius: '4px',
-              padding: '1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '1rem',
-              flexWrap: 'wrap'
-            }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#CDA434" strokeWidth="1.5" style={{ flexShrink: 0 }}>
-                <rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/>
-              </svg>
-              <div>
-                <p style={{ fontSize: '14px', fontWeight: '600', color: '#F5F5F5', marginBottom: '4px' }}>
-                  ¿Querés participar de una tenida blanca?
-                </p>
-                <p style={{ fontSize: '13px', color: '#9e9b8e' }}>
-                  Seguinos en{' '}
-                  <a href="https://www.instagram.com/sanitas_sanitatum/" target="_blank" rel="noopener noreferrer" style={{ color: '#CDA434' }}>
-                    @sanitas_sanitatum
-                  </a>{' '}
-                  para enterarte de las próximas actividades. Las fechas también se publicarán en esta web.
-                </p>
-              </div>
-            </div>
+            <TenidasBlancasPublicas />
+          </AnimatedSection>
+        </div>
+      </section>
+
+      <div style={{ height: '3px', backgroundColor: '#CDA434' }} />
+
+      {/* NOVEDADES / VIDRIERA INSTAGRAM */}
+      <section id="novedades" aria-label="Novedades en Instagram" style={{ backgroundColor: '#1C1C1C', padding: '5rem 2rem' }}>
+        <div style={{ maxWidth: '900px', margin: '0 auto' }}>
+          <AnimatedSection>
+            <p style={{ fontSize: '12px', color: '#CDA434', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
+              Comunidad · @sanitas_sanitatum
+            </p>
+            <h2 style={{ fontSize: '28px', fontWeight: '700', color: '#F5F5F5', marginBottom: '2rem' }}>
+              Últimas publicaciones
+            </h2>
+            <InstagramFeed />
           </AnimatedSection>
         </div>
       </section>

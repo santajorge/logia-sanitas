@@ -68,11 +68,10 @@ export default function ContactCards() {
       gap: '1rem'
     }}>
       <ContactCard
-        href="https://docs.google.com/forms/d/e/1FAIpQLScbt7n2DxZOWwH6I0m2zxgibNKu2p9pWVmd5BSe8ZV2d9u8eA/viewform"
-        target="_blank"
+        href="#formulario-admision"
         icon={iconForm}
         label="Formulario de contacto"
-        texto="Completá nuestro formulario online"
+        texto="Completá nuestro formulario confidencial online"
       />
       <ContactCard
         href="https://www.instagram.com/sanitas_sanitatum/"
