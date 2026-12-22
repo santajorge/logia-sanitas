@@ -67,6 +67,7 @@ const OPCIONES_BAJA = [
 ]
 
 const ROLES_OFICIALES = [
+  'Administrador',
   'Venerable Maestro',
   '1er Vigilante',
   '2do Vigilante',
@@ -266,7 +267,7 @@ export default function SuperDetalleHermano() {
       }
 
       await cargarMovimientos(id)
-      if (rolPerfil === 'secretario' || rolPerfil === 'venerable maestro') {
+      if (rolPerfil === 'secretario' || rolPerfil === 'venerable maestro' || rolPerfil === 'administrador') {
         await cargarEstadoAcceso(id)
       }
       
@@ -685,7 +686,7 @@ export default function SuperDetalleHermano() {
 
   const rol = usuarioActual?.rol_oficial?.trim().toLowerCase() || ''
   const esTesorero = rol === 'tesorero'
-  const esVenerable = rol === 'venerable maestro'
+  const esVenerable = rol === 'venerable maestro' || rol === 'administrador'
   const esSecretarioOVM = rol === 'secretario' || esVenerable
   const puedeCargarPagos = esTesorero || esSecretarioOVM
   const puedeAnularFinanzas = esTesorero || esVenerable

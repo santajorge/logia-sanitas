@@ -28,7 +28,7 @@ export default function PanelInicio() {
   if (cargandoAuth) return null
 
   const rol = usuario?.rol_oficial
-  const esVenerable = rol === 'Venerable Maestro'
+  const esVenerable = rol === 'Venerable Maestro' || rol === 'Administrador'
   const veTesoreria = esVenerable || rol === 'Tesorero'
   const veSecretaria = esVenerable || rol === 'Secretario'
 

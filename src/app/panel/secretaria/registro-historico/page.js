@@ -23,7 +23,11 @@ export default function RegistroHistoricoPage() {
         .single()
 
       // Filtro de seguridad estricto
-      if (perfil?.rol_oficial !== 'Secretario' && perfil?.rol_oficial !== 'Venerable Maestro') {
+      if (
+        perfil?.rol_oficial !== 'Secretario' &&
+        perfil?.rol_oficial !== 'Venerable Maestro' &&
+        perfil?.rol_oficial !== 'Administrador'
+      ) {
         setAccesoDenegado(true)
         setCargando(false)
         return

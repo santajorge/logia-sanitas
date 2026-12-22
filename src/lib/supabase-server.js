@@ -94,7 +94,11 @@ export async function requireRole(allowedRoles = []) {
     }
   }
 
-  if (allowedRoles.length > 0 && !allowedRoles.includes(hermano.rol_oficial)) {
+  const rolesPermitidos = allowedRoles.includes('Venerable Maestro')
+    ? [...allowedRoles, 'Administrador']
+    : allowedRoles
+
+  if (rolesPermitidos.length > 0 && !rolesPermitidos.includes(hermano.rol_oficial)) {
     return {
       ok: false,
       response: NextResponse.json(

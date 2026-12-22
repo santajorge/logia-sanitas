@@ -2,7 +2,19 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Users, Clock, X, MapPin, Video } from 'lucide-react'
+import {
+  Users,
+  Clock,
+  X,
+  MapPin,
+  Video,
+  FolderOpen,
+  ExternalLink,
+  Link2,
+  Settings,
+  Trash2,
+  FileText,
+} from 'lucide-react'
 
 function formatearFecha(fechaString) {
   if (!fechaString) return 'Fecha a definir'
@@ -16,21 +28,47 @@ function formatearFecha(fechaString) {
   }
 }
 
+function esUrlValida(url) {
+  if (!url) return true
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export default function ColumnaManager({
   grado,
   titulo,
   subtitulo,
   textoCarga,
   etiquetaFecha,
+  driveClave,
 }) {
   const [obreros, setObreros] = useState([])
   const [instrucciones, setInstrucciones] = useState([])
   const [cargando, setCargando] = useState(true)
 
+  // Carpeta de Google Drive de la Columna
+  const [driveUrl, setDriveUrl] = useState('')
+  const [modalDrive, setModalDrive] = useState(false)
+  const [inputDriveUrl, setInputDriveUrl] = useState('')
+  const [guardandoDrive, setGuardandoDrive] = useState(false)
+
+  // Modal de Estado de Trazados
   const [modalObrero, setModalObrero] = useState(null)
   const [nuevaPlancha, setNuevaPlancha] = useState('')
+  const [nuevoEstadoPlancha, setNuevoEstadoPlancha] = useState('presentada')
+  const [nuevoEnlacePlancha, setNuevoEnlacePlancha] = useState('')
   const [guardandoPlancha, setGuardandoPlancha] = useState(false)
 
+  // Edición inline de enlace en una plancha existente
+  const [editandoEnlaceId, setEditandoEnlaceId] = useState(null)
+  const [valorEnlaceEdicion, setValorEnlaceEdicion] = useState('')
+  const [guardandoEnlace, setGuardandoEnlace] = useState(false)
+
+  // Modal de Instrucción
   const [modalInstruccion, setModalInstruccion] = useState(false)
   const [guardandoInstruccion, setGuardandoInstruccion] = useState(false)
   const [formInstruccion, setFormInstruccion] = useState({
@@ -41,6 +79,7 @@ export default function ColumnaManager({
     ubicacion_o_link: '',
   })
 
+  // Modal de Asistencia
   const [modalAsistencia, setModalAsistencia] = useState(null)
   const [estadoAsistencia, setEstadoAsistencia] = useState({})
   const [guardandoAsistencia, setGuardandoAsistencia] = useState(false)
@@ -53,7 +92,7 @@ export default function ColumnaManager({
         .from('hermanos')
         .select(`
           id, nombre, apellido, email, telefono, created_at, fecha_iniciacion, fecha_aumento,
-          planchas (id, titulo, estado, fecha_presentacion, fecha_lectura)
+          planchas (id, titulo, estado, fecha_presentacion, fecha_lectura, url_documento)
         `)
         .eq('grado', grado)
         .eq('activo', true)
@@ -66,6 +105,15 @@ export default function ColumnaManager({
         .eq('grado_objetivo', grado)
         .order('fecha', { ascending: true })
 
+      if (driveClave) {
+        const { data: confDrive } = await supabase
+          .from('configuracion_logia')
+          .select('valor')
+          .eq('clave', driveClave)
+          .maybeSingle()
+        setDriveUrl(confDrive?.valor || '')
+      }
+
       if (errO) throw errO
       if (errI) throw errI
 
@@ -76,7 +124,7 @@ export default function ColumnaManager({
     } finally {
       setCargando(false)
     }
-  }, [grado])
+  }, [grado, driveClave])
 
   useEffect(() => {
     cargarDatos()
@@ -100,30 +148,73 @@ export default function ColumnaManager({
   const refrescarObreroModal = async (obreroId) => {
     const { data: actualizado } = await supabase
       .from('hermanos')
-      .select('*, planchas(*)')
+      .select(`
+        id, nombre, apellido, email, telefono, created_at, fecha_iniciacion, fecha_aumento,
+        planchas (id, titulo, estado, fecha_presentacion, fecha_lectura, url_documento)
+      `)
       .eq('id', obreroId)
       .single()
     if (actualizado) setModalObrero(actualizado)
   }
 
+  const guardarDriveUrl = async (e) => {
+    e.preventDefault()
+    if (!driveClave) return
+    const limpia = inputDriveUrl.trim()
+    if (limpia && !esUrlValida(limpia)) {
+      alert('Ingresá un enlace válido que comience con https:// o http://')
+      return
+    }
+    setGuardandoDrive(true)
+    const { error } = await supabase
+      .from('configuracion_logia')
+      .upsert({
+        clave: driveClave,
+        valor: limpia || null,
+        descripcion: `Carpeta de Google Drive de ${titulo}`,
+        updated_at: new Date().toISOString(),
+      })
+
+    if (error) {
+      alert('No se pudo guardar el enlace de Drive: ' + error.message)
+    } else {
+      setDriveUrl(limpia)
+      setModalDrive(false)
+    }
+    setGuardandoDrive(false)
+  }
+
   const agregarPlancha = async (e) => {
     e.preventDefault()
     if (!nuevaPlancha.trim() || !modalObrero) return
+
+    const enlaceLimpio = nuevoEnlacePlancha.trim()
+    if (enlaceLimpio && !esUrlValida(enlaceLimpio)) {
+      alert('El enlace del documento debe comenzar con https:// o http://')
+      return
+    }
+
     setGuardandoPlancha(true)
+    const hoyISO = new Date().toISOString().split('T')[0]
 
     const { error } = await supabase
       .from('planchas')
       .insert({
         hermano_id: modalObrero.id,
         titulo: nuevaPlancha.trim(),
-        estado: 'presentada',
+        estado: nuevoEstadoPlancha,
+        fecha_presentacion: hoyISO,
+        fecha_lectura: nuevoEstadoPlancha === 'leida' ? hoyISO : null,
+        url_documento: enlaceLimpio || null,
       })
 
     if (error) {
-      alert('Error al guardar la plancha: ' + error.message)
+      alert('Error al guardar el trazado: ' + error.message)
     } else {
       await cargarDatos()
       setNuevaPlancha('')
+      setNuevoEstadoPlancha('presentada')
+      setNuevoEnlacePlancha('')
       await refrescarObreroModal(modalObrero.id)
     }
     setGuardandoPlancha(false)
@@ -139,6 +230,43 @@ export default function ColumnaManager({
 
     if (error) {
       alert('Error al actualizar estado: ' + error.message)
+    } else {
+      await cargarDatos()
+      if (modalObrero) await refrescarObreroModal(modalObrero.id)
+    }
+  }
+
+  const guardarEnlacePlancha = async (planchaId) => {
+    const enlaceLimpio = valorEnlaceEdicion.trim()
+    if (enlaceLimpio && !esUrlValida(enlaceLimpio)) {
+      alert('El enlace del documento debe comenzar con https:// o http://')
+      return
+    }
+
+    setGuardandoEnlace(true)
+    const { error } = await supabase
+      .from('planchas')
+      .update({ url_documento: enlaceLimpio || null })
+      .eq('id', planchaId)
+
+    if (error) {
+      alert('Error al guardar el enlace: ' + error.message)
+    } else {
+      setEditandoEnlaceId(null)
+      setValorEnlaceEdicion('')
+      await cargarDatos()
+      if (modalObrero) await refrescarObreroModal(modalObrero.id)
+    }
+    setGuardandoEnlace(false)
+  }
+
+  const eliminarPlancha = async (plancha) => {
+    if (!window.confirm(`¿Eliminar el trazado "${plancha.titulo}"? Esta acción no se puede deshacer.`)) {
+      return
+    }
+    const { error } = await supabase.from('planchas').delete().eq('id', plancha.id)
+    if (error) {
+      alert('Error al eliminar el trazado: ' + error.message)
     } else {
       await cargarDatos()
       if (modalObrero) await refrescarObreroModal(modalObrero.id)
@@ -226,58 +354,232 @@ export default function ColumnaManager({
 
   return (
     <div style={{ maxWidth: '1000px', paddingBottom: '3rem', color: '#1a1a2e' }}>
-      {/* MODAL PLANCHAS */}
-      {modalObrero && (
+      {/* MODAL CONFIGURAR CARPETA DRIVE */}
+      {modalDrive && (
         <div style={estiloBackdrop}>
-          <div style={{ backgroundColor: '#fff', borderRadius: '12px', width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #c8c5b8' }}>
-            <div style={{ padding: '1.5rem', borderBottom: '1px solid #e8e6e0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fafaf8' }}>
-              <h2 style={{ fontSize: '18px', color: '#1a1a2e', margin: 0, fontWeight: '600' }}>
-                Trazados de {modalObrero.nombre}
+          <div style={{ backgroundColor: '#fff', borderRadius: '12px', width: '100%', maxWidth: '480px', border: '1px solid #c8c5b8', overflow: 'hidden' }}>
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e8e6e0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fafaf8' }}>
+              <h2 style={{ fontSize: '17px', color: '#1a1a2e', margin: 0, fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FolderOpen size={18} color="#CDA434" /> Carpeta Drive — {titulo}
               </h2>
-              <button onClick={() => setModalObrero(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}>
-                <X size={24} />
+              <button onClick={() => setModalDrive(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}>
+                <X size={20} />
               </button>
             </div>
-            <div style={{ padding: '1.5rem' }}>
-              <form onSubmit={agregarPlancha} style={{ marginBottom: '1.5rem', display: 'flex', gap: '10px' }}>
+            <form onSubmit={guardarDriveUrl} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <p style={{ fontSize: '13px', color: '#666', margin: 0, lineHeight: '1.5' }}>
+                Pegá el enlace compartido de la carpeta de Google Drive donde se guardan las planchas de <strong>{titulo}</strong>. Los Vigilantes podrán abrirla con un clic desde acá.
+              </p>
+              <div>
+                <label style={estiloLabel}>Enlace de la carpeta de Google Drive</label>
                 <input
-                  type="text"
-                  value={nuevaPlancha}
-                  onChange={(e) => setNuevaPlancha(e.target.value)}
-                  placeholder="Título del Trazado..."
+                  type="url"
+                  value={inputDriveUrl}
+                  onChange={(e) => setInputDriveUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
                   style={estiloInput}
                 />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setModalDrive(false)}
+                  style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #c8c5b8', backgroundColor: '#fff', color: '#666', fontWeight: '500', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Cancelar
+                </button>
                 <button
                   type="submit"
-                  disabled={guardandoPlancha}
-                  style={{ backgroundColor: '#1a1a2e', color: '#fff', border: 'none', padding: '0 15px', borderRadius: '8px', cursor: 'pointer', fontWeight: '600' }}
+                  disabled={guardandoDrive}
+                  style={{ padding: '9px 18px', borderRadius: '8px', border: 'none', backgroundColor: '#1a1a2e', color: '#CDA434', fontWeight: '600', cursor: guardandoDrive ? 'not-allowed' : 'pointer', fontSize: '13px' }}
                 >
-                  {guardandoPlancha ? '...' : 'Cargar'}
+                  {guardandoDrive ? 'Guardando...' : 'Guardar enlace'}
                 </button>
-              </form>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {modalObrero.planchas?.map((p) => (
-                  <div key={p.id} style={{ border: '1px solid #e8e6e0', borderRadius: '8px', padding: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fff', gap: '10px' }}>
-                    <div>
-                      <span style={{ fontSize: '14px', color: '#1a1a2e', fontWeight: '500', display: 'block' }}>{p.titulo}</span>
-                      {p.fecha_lectura && (
-                        <span style={{ fontSize: '11px', color: '#3B6D11' }}>
-                          Leída el {formatearFecha(p.fecha_lectura)}
-                        </span>
-                      )}
-                    </div>
-                    <select
-                      value={p.estado}
-                      onChange={(e) => cambiarEstadoPlancha(p.id, e.target.value)}
-                      style={{ padding: '6px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid #c8c5b8', outline: 'none', cursor: 'pointer' }}
-                    >
-                      <option value="presentada">En Secretaría</option>
-                      <option value="bajo_mallete">Bajo Mallete</option>
-                      <option value="leida">Leída en Templo</option>
-                    </select>
-                  </div>
-                ))}
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ESTADO DE TRAZADOS */}
+      {modalObrero && (
+        <div style={estiloBackdrop}>
+          <div style={{ backgroundColor: '#fff', borderRadius: '12px', width: '100%', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #c8c5b8' }}>
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e8e6e0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fafaf8' }}>
+              <div>
+                <h2 style={{ fontSize: '18px', color: '#1a1a2e', margin: 0, fontWeight: '600' }}>
+                  Estado de Trazados — {modalObrero.nombre} {modalObrero.apellido}
+                </h2>
+                <p style={{ fontSize: '12px', color: '#777', margin: '2px 0 0' }}>
+                  Cargá nuevos trazados, actualizá su estado y adjuntá el enlace al documento.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setModalObrero(null)
+                  setEditandoEnlaceId(null)
+                }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.5rem' }}>
+              {/* Formulario Nuevo Trazado */}
+              <form
+                onSubmit={agregarPlancha}
+                style={{ marginBottom: '1.5rem', backgroundColor: '#fafaf8', border: '1px solid #e8e6e0', borderRadius: '10px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '10px' }}
+              >
+                <p style={{ margin: 0, fontSize: '11px', fontWeight: '700', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Cargar nuevo trazado
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px' }}>
+                  <input
+                    type="text"
+                    required
+                    value={nuevaPlancha}
+                    onChange={(e) => setNuevaPlancha(e.target.value)}
+                    placeholder="Título del trazado..."
+                    style={estiloInput}
+                  />
+                  <select
+                    value={nuevoEstadoPlancha}
+                    onChange={(e) => setNuevoEstadoPlancha(e.target.value)}
+                    aria-label="Estado inicial del trazado"
+                    style={{ ...estiloInput, width: 'auto', minWidth: '150px', cursor: 'pointer' }}
+                  >
+                    <option value="presentada">Para ser leída</option>
+                    <option value="bajo_mallete">Bajo Mallete</option>
+                    <option value="leida">Leída</option>
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    value={nuevoEnlacePlancha}
+                    onChange={(e) => setNuevoEnlacePlancha(e.target.value)}
+                    placeholder="Enlace al documento (Google Drive / URL — opcional)"
+                    style={{ ...estiloInput, flex: '1 1 260px' }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={guardandoPlancha}
+                    style={{ backgroundColor: '#1a1a2e', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '8px', cursor: guardandoPlancha ? 'not-allowed' : 'pointer', fontWeight: '600', fontSize: '13px', whiteSpace: 'nowrap' }}
+                  >
+                    {guardandoPlancha ? 'Guardando...' : 'Cargar trazado'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Lista de Trazados */}
+              {(!modalObrero.planchas || modalObrero.planchas.length === 0) ? (
+                <p style={{ fontSize: '13px', color: '#888', textAlign: 'center', padding: '1.5rem 0', margin: 0 }}>
+                  Todavía no hay trazados registrados para este hermano.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {modalObrero.planchas.map((p) => {
+                    const editandoEste = editandoEnlaceId === p.id
+                    return (
+                      <div key={p.id} style={{ border: '1px solid #e8e6e0', borderRadius: '10px', padding: '12px 14px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+                          <div style={{ flex: '1 1 220px' }}>
+                            <span style={{ fontSize: '14px', color: '#1a1a2e', fontWeight: '600', display: 'block' }}>{p.titulo}</span>
+                            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: '#777' }}>
+                              {p.fecha_lectura ? (
+                                <span style={{ color: '#3B6D11', fontWeight: '600' }}>
+                                  Leída el {formatearFecha(p.fecha_lectura)}
+                                </span>
+                              ) : p.fecha_presentacion ? (
+                                <span>Cargada el {formatearFecha(p.fecha_presentacion)}</span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <select
+                              value={p.estado || 'presentada'}
+                              onChange={(e) => cambiarEstadoPlancha(p.id, e.target.value)}
+                              aria-label={`Estado de ${p.titulo}`}
+                              style={{ padding: '6px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '600', border: '1px solid #c8c5b8', outline: 'none', cursor: 'pointer', backgroundColor: '#fafaf8', color: '#1a1a2e' }}
+                            >
+                              <option value="presentada">Para ser leída</option>
+                              <option value="bajo_mallete">Bajo Mallete</option>
+                              <option value="leida">Leída</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => eliminarPlancha(p)}
+                              title="Eliminar trazado"
+                              aria-label={`Eliminar ${p.titulo}`}
+                              style={{ background: 'none', border: '1px solid #f0dede', color: '#A32D2D', borderRadius: '6px', padding: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Enlace al documento */}
+                        {editandoEste ? (
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #f0efe9' }}>
+                            <input
+                              type="url"
+                              value={valorEnlaceEdicion}
+                              onChange={(e) => setValorEnlaceEdicion(e.target.value)}
+                              placeholder="https://drive.google.com/..."
+                              style={{ ...estiloInput, flex: '1 1 220px', padding: '7px 10px', fontSize: '12px' }}
+                            />
+                            <button
+                              type="button"
+                              disabled={guardandoEnlace}
+                              onClick={() => guardarEnlacePlancha(p.id)}
+                              style={{ padding: '7px 12px', borderRadius: '6px', border: 'none', backgroundColor: '#3B6D11', color: '#fff', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              {guardandoEnlace ? '...' : 'Guardar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditandoEnlaceId(null)
+                                setValorEnlaceEdicion('')
+                              }}
+                              style={{ padding: '7px 12px', borderRadius: '6px', border: '1px solid #c8c5b8', backgroundColor: '#fff', color: '#666', fontSize: '12px', cursor: 'pointer' }}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', paddingTop: '6px', borderTop: '1px solid #f0efe9' }}>
+                            {p.url_documento ? (
+                              <a
+                                href={p.url_documento}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600', color: '#1a1a2e', textDecoration: 'none', backgroundColor: '#f5f4f0', border: '1px solid #d5d2c8', padding: '4px 10px', borderRadius: '6px' }}
+                              >
+                                <FileText size={13} color="#CDA434" /> Ver documento <ExternalLink size={12} color="#666" />
+                              </a>
+                            ) : (
+                              <span style={{ fontSize: '11px', color: '#999' }}>Sin enlace de documento adjunto</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditandoEnlaceId(p.id)
+                                setValorEnlaceEdicion(p.url_documento || '')
+                              }}
+                              style={{ background: 'none', border: 'none', color: '#854F0B', cursor: 'pointer', fontSize: '12px', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: 0 }}
+                            >
+                              <Link2 size={13} /> {p.url_documento ? 'Editar enlace' : 'Agregar enlace'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -399,12 +701,54 @@ export default function ColumnaManager({
         </div>
       )}
 
-      {/* TÍTULO */}
-      <div style={{ marginBottom: '2rem', borderBottom: '1px solid #e8e6e0', paddingBottom: '1.5rem' }}>
-        <h1 style={{ fontSize: '28px', fontWeight: '600', color: '#1a1a2e', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Users color="#CDA434" size={28} /> {titulo}
-        </h1>
-        <p style={{ fontSize: '14px', color: '#666', margin: 0 }}>{subtitulo}</p>
+      {/* TÍTULO Y ACCESO A CARPETA DRIVE */}
+      <div style={{ marginBottom: '2rem', borderBottom: '1px solid #e8e6e0', paddingBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h1 style={{ fontSize: '28px', fontWeight: '600', color: '#1a1a2e', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Users color="#CDA434" size={28} /> {titulo}
+          </h1>
+          <p style={{ fontSize: '14px', color: '#666', margin: 0 }}>{subtitulo}</p>
+        </div>
+
+        {driveClave && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {driveUrl ? (
+              <>
+                <a
+                  href={driveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#1a1a2e', color: '#CDA434', border: '1px solid #CDA434', padding: '9px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: '600', textDecoration: 'none' }}
+                >
+                  <FolderOpen size={16} /> Carpeta Drive <ExternalLink size={14} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputDriveUrl(driveUrl)
+                    setModalDrive(true)
+                  }}
+                  title="Cambiar enlace de la carpeta Drive"
+                  aria-label="Cambiar enlace de la carpeta Drive"
+                  style={{ backgroundColor: '#fff', color: '#666', border: '1px solid #c8c5b8', padding: '9px', borderRadius: '8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                >
+                  <Settings size={16} />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setInputDriveUrl('')
+                  setModalDrive(true)
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#fff', color: '#1a1a2e', border: '1px dashed #c8c5b8', padding: '9px 15px', borderRadius: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+              >
+                <FolderOpen size={16} color="#CDA434" /> Configurar carpeta Drive
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* GRILLA OBREROS */}
@@ -441,10 +785,13 @@ export default function ColumnaManager({
                 </div>
                 <div style={{ padding: '1.5rem' }}>
                   <button
-                    onClick={() => setModalObrero(obrero)}
+                    onClick={() => {
+                      setModalObrero(obrero)
+                      setEditandoEnlaceId(null)
+                    }}
                     style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #c8c5b8', backgroundColor: '#fff', color: '#1a1a2e', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}
                   >
-                    Gestionar Trazados ({obrero.planchas?.length || 0})
+                    Estado de Trazados ({obrero.planchas?.length || 0})
                   </button>
                 </div>
               </div>

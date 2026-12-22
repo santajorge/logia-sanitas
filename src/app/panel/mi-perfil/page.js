@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
-import { User, Shield, CreditCard, FileText, CheckCircle, Clock, AlertCircle, BookOpen } from 'lucide-react'
+import { User, Shield, CreditCard, FileText, CheckCircle, Clock, AlertCircle, BookOpen, ExternalLink } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 
 export default function MiPerfilPage() {
@@ -22,7 +22,7 @@ export default function MiPerfilPage() {
           fecha_iniciacion, fecha_aumento, fecha_exaltacion, created_at,
           tipos_cuota (nombre),
           pagos (id, monto, fecha),
-          planchas (id, titulo, estado, fecha_presentacion, fecha_lectura),
+          planchas (id, titulo, estado, fecha_presentacion, fecha_lectura, url_documento),
           asistencia_instrucciones (
             presente,
             instrucciones (titulo, fecha)
@@ -58,7 +58,11 @@ export default function MiPerfilPage() {
         }
 
         // --- TRAZADOS ---
-        const planchas = data.planchas || []
+        const planchas = [...(data.planchas || [])].sort((a, b) => {
+          const fa = a.fecha_lectura || a.fecha_presentacion || ''
+          const fb = b.fecha_lectura || b.fecha_presentacion || ''
+          return fb.localeCompare(fa)
+        })
         
         // --- ASISTENCIA A INSTRUCCIONES (Solo importan para G1 y G2) ---
         const asistenciasInst = data.asistencia_instrucciones || []
@@ -74,6 +78,7 @@ export default function MiPerfilPage() {
 
         setPerfil({
           ...data,
+          planchas,
           resumen: {
             exencionVigente,
             estaAlDia,
@@ -81,6 +86,7 @@ export default function MiPerfilPage() {
             planchasTotales: planchas.length,
             planchasLeidas: planchas.filter(p => p.estado === 'leida').length,
             planchasBajoMallete: planchas.filter(p => p.estado === 'bajo_mallete').length,
+            planchasParaPresentar: planchas.filter(p => p.estado !== 'leida' && p.estado !== 'bajo_mallete').length,
             clasesTotales,
             clasesPresente,
             porcentajeInstruccion,
@@ -254,24 +260,107 @@ export default function MiPerfilPage() {
             <h3 style={{ fontSize: '13px', color: '#888', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0, fontWeight: '600' }}>Trazados</h3>
             <FileText size={18} color="#CDA434" />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: perfil.resumen.planchasBajoMallete > 0 ? '1fr 1fr 1fr' : '1fr 1fr', gap: '10px', textAlign: 'center' }}>
-            <div style={{ backgroundColor: '#fafaf8', padding: '12px', borderRadius: '8px', border: '1px solid #f0efe9' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(75px, 1fr))', gap: '10px', textAlign: 'center' }}>
+            <div style={{ backgroundColor: '#fafaf8', padding: '12px 8px', borderRadius: '8px', border: '1px solid #f0efe9' }}>
               <p style={{ fontSize: '22px', fontWeight: '700', color: '#1a1a2e', margin: '0 0 4px' }}>{perfil.resumen.planchasTotales}</p>
               <p style={{ fontSize: '10px', color: '#888', margin: 0, fontWeight: '600' }}>TOTALES</p>
             </div>
-            <div style={{ backgroundColor: '#EAF3DE', padding: '12px', borderRadius: '8px', border: '1px solid #b8d598' }}>
+            <div style={{ backgroundColor: '#EAF3DE', padding: '12px 8px', borderRadius: '8px', border: '1px solid #b8d598' }}>
               <p style={{ fontSize: '22px', fontWeight: '700', color: '#27500A', margin: '0 0 4px' }}>{perfil.resumen.planchasLeidas}</p>
-              <p style={{ fontSize: '10px', color: '#3B6D11', margin: 0, fontWeight: '600' }}>LEÍDOS</p>
+              <p style={{ fontSize: '10px', color: '#3B6D11', margin: 0, fontWeight: '600' }}>LEÍDAS</p>
             </div>
+            {perfil.resumen.planchasParaPresentar > 0 && (
+              <div style={{ backgroundColor: '#EEF2F8', padding: '12px 8px', borderRadius: '8px', border: '1px solid #D3DCEB' }}>
+                <p style={{ fontSize: '22px', fontWeight: '700', color: '#1a1a2e', margin: '0 0 4px' }}>{perfil.resumen.planchasParaPresentar}</p>
+                <p style={{ fontSize: '10px', color: '#334E7B', margin: 0, fontWeight: '600' }}>EN TENIDA</p>
+              </div>
+            )}
             {perfil.resumen.planchasBajoMallete > 0 && (
-              <div style={{ backgroundColor: '#FCEBEB', padding: '12px', borderRadius: '8px', border: '1px solid #F8D7D7' }}>
-                <p style={{ fontSize: '22px', fontWeight: '700', color: '#A32D2D', margin: '0 0 4px' }}>{perfil.resumen.planchasBajoMallete}</p>
-                <p style={{ fontSize: '10px', color: '#A32D2D', margin: 0, fontWeight: '600' }}>RECHAZADOS</p>
+              <div style={{ backgroundColor: '#FAEEDA', padding: '12px 8px', borderRadius: '8px', border: '1px solid #F3DDBA' }}>
+                <p style={{ fontSize: '22px', fontWeight: '700', color: '#854F0B', margin: '0 0 4px' }}>{perfil.resumen.planchasBajoMallete}</p>
+                <p style={{ fontSize: '10px', color: '#854F0B', margin: 0, fontWeight: '600' }}>BAJO MALLETE</p>
               </div>
             )}
           </div>
         </div>
       </div> {/* <-- FIN DEL GRID DE TARJETAS */}
+
+      {/* LISTADO DETALLADO DE TRAZADOS Y PLANCHAS DEL HERMANO */}
+      <div style={{ marginTop: '2rem', backgroundColor: '#fff', border: '1px solid #e8e6e0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 6px rgba(0,0,0,0.02)' }}>
+        <div style={{ padding: '1.15rem 1.5rem', backgroundColor: '#fafaf8', borderBottom: '1px solid #e8e6e0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ fontSize: '14px', color: '#1a1a2e', margin: 0, fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FileText size={17} color="#CDA434" /> Mis Trazados y Planchas
+          </h3>
+          <span style={{ fontSize: '12px', color: '#888', fontWeight: '500' }}>
+            {perfil.planchas?.length || 0} {perfil.planchas?.length === 1 ? 'registro' : 'registros'}
+          </span>
+        </div>
+
+        <div style={{ padding: '1.25rem 1.5rem' }}>
+          {!perfil.planchas || perfil.planchas.length === 0 ? (
+            <p style={{ fontSize: '13px', color: '#888', margin: 0 }}>
+              Todavía no tenés trazados ni planchas registrados en tu columna.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {perfil.planchas.map((plancha) => {
+                const esLeida = plancha.estado === 'leida'
+                const esBajoMallete = plancha.estado === 'bajo_mallete'
+                const etiquetaEstado = esLeida
+                  ? 'Leída'
+                  : esBajoMallete
+                    ? 'Bajo Mallete'
+                    : 'Para ser presentada en tenida'
+                const badgeStyle = esLeida
+                  ? { backgroundColor: '#EAF3DE', color: '#27500A', border: '1px solid #D4EAB6' }
+                  : esBajoMallete
+                    ? { backgroundColor: '#FAEEDA', color: '#854F0B', border: '1px solid #F3DDBA' }
+                    : { backgroundColor: '#EEF2F8', color: '#1a1a2e', border: '1px solid #D3DCEB' }
+
+                const fechaMostrar = esLeida && plancha.fecha_lectura
+                  ? `Leída el ${new Date(plancha.fecha_lectura.split('T')[0] + 'T00:00:00').toLocaleDateString('es-AR')}`
+                  : plancha.fecha_presentacion
+                    ? `Registrada el ${new Date(plancha.fecha_presentacion.split('T')[0] + 'T00:00:00').toLocaleDateString('es-AR')}`
+                    : null
+
+                return (
+                  <div
+                    key={plancha.id}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '12px 14px', borderRadius: '10px', border: '1px solid #f0efe9', backgroundColor: '#fafaf8' }}
+                  >
+                    <div style={{ flex: '1 1 240px' }}>
+                      <p style={{ margin: 0, fontSize: '14px', fontWeight: '600', color: '#1a1a2e' }}>
+                        {plancha.titulo}
+                      </p>
+                      {fechaMostrar && (
+                        <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#777' }}>
+                          {fechaMostrar}
+                        </p>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ ...badgeStyle, fontSize: '11px', fontWeight: '600', padding: '4px 10px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
+                        {etiquetaEstado}
+                      </span>
+                      {plancha.url_documento && (
+                        <a
+                          href={plancha.url_documento}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600', color: '#1a1a2e', textDecoration: 'none', backgroundColor: '#fff', border: '1px solid #c8c5b8', padding: '5px 10px', borderRadius: '6px' }}
+                        >
+                          Ver documento <ExternalLink size={12} color="#666" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* SECCIÓN DE BIBLIOTECAS DE ESTUDIO */}
       <div style={{ marginTop: '2.5rem' }}>

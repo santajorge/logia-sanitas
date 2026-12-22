@@ -10,6 +10,7 @@ export default function ColumnaNortePage() {
       subtitulo="Gestión de Aprendices y Plan de Instrucción."
       textoCarga="Pasando lista en la Columna Norte..."
       etiquetaFecha="Iniciado"
+      driveClave="drive_columna_norte"
     />
   )
 }

@@ -47,8 +47,8 @@ export default function HermanosPage() {
     cargarDatos()
   }, [])
 
-  const veFinanzas = rol === 'Tesorero' || rol === 'Venerable Maestro'
-  const veContacto = rol === 'Secretario' || rol === 'Venerable Maestro'
+  const veFinanzas = rol === 'Tesorero' || rol === 'Venerable Maestro' || rol === 'Administrador'
+  const veContacto = rol === 'Secretario' || rol === 'Venerable Maestro' || rol === 'Administrador'
 
   const { activosTotales, inactivosTotales, activosSinCuenta, activosFiltrados, inactivosFiltrados } = useMemo(() => {
     const q = busqueda.trim().toLowerCase()

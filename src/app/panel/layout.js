@@ -38,7 +38,7 @@ function LayoutInterno({ children }) {
   }
 
   // --- LÓGICA DE ROLES ---
-  const esVenerable = rol === 'Venerable Maestro'
+  const esVenerable = rol === 'Venerable Maestro' || rol === 'Administrador'
   const veTesoreria = esVenerable || rol === 'Tesorero'
   const veSecretaria = esVenerable || rol === 'Secretario'
   const veHospitalario = esVenerable || rol === 'Hospitalario'

@@ -10,6 +10,7 @@ export default function ColumnaSurPage() {
       subtitulo="Gestión de Compañeros y Plan de Instrucción."
       textoCarga="Pasando lista en la Columna Sur..."
       etiquetaFecha="Aumento"
+      driveClave="drive_columna_sur"
     />
   )
 }

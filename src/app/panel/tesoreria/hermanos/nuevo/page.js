@@ -42,7 +42,7 @@ export default function NuevoHermanoPage() {
           .eq('user_id', user.id)
           .single()
         const r = perfil?.rol_oficial?.trim().toLowerCase() || ''
-        if (r === 'secretario' || r === 'venerable maestro') {
+        if (r === 'secretario' || r === 'venerable maestro' || r === 'administrador') {
           setEsSecretarioOVM(true)
         }
       }
